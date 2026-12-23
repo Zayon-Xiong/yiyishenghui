@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a22">
+<meta name="description" content="弈熠生辉 · 中国象棋：人机对弈与双人同屏，纯前端离线运行，打开即玩。">
+<meta property="og:title" content="弈熠生辉 · 中国象棋">
+<meta property="og:description" content="人机对弈 / 双人同屏，棋落有声，打开即玩。">
+<title>弈熠生辉 · 中国象棋</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23161d26'/><rect x='6' y='6' width='52' height='52' rx='11' fill='none' stroke='%23d7b072' stroke-width='2.5'/><text x='32' y='45' font-size='38' text-anchor='middle' font-family='KaiTi,STKaiti,SimSun,serif' fill='%23f6e7c8'>弈</text></svg>">
+<style>
+/* ============ 基础 ============ */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+  color:#e9e2d4;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, #26313f 0%, #161d26 45%, #0d1218 100%),
+    #0d1218;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;
+  background-image:radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px);
+  background-size:26px 26px;
+}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+.app{position:relative;z-index:1;min-height:100%;display:flex;flex-direction:column;padding:14px 14px 20px;max-width:1180px;margin:0 auto}
+
+/* ============ 顶栏 ============ */
+.topbar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.brand{display:flex;align-items:baseline;gap:10px;min-width:0}
+.brand h1{
+  margin:0;font-size:22px;letter-spacing:.22em;font-weight:600;
+  font-family:"Songti SC","STSong","SimSun",serif;
+  background:linear-gradient(180deg,#f6e7c8,#d7b072);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.brand span{font-size:12px;color:#7f8b99;letter-spacing:.16em}
+.topbar .spacer{flex:1}
+.icon-btn{
+  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:17px;
+  background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);
+  transition:.18s;backdrop-filter:blur(8px);
+}
+.icon-btn:hover{background:rgba(255,255,255,.11);transform:translateY(-1px)}
+.icon-btn.off{opacity:.45}
+
+/* ============ 主布局 ============ */
+.main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:18px;align-items:start}
+@media (max-width:880px){ .main{grid-template-columns:minmax(0,1fr)} }
+
+/* ============ 棋盘区 ============ */
+.stage{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+.seat{
+  display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);
+  transition:.25s;
+}
+.seat.active{
+  background:linear-gradient(90deg,rgba(214,168,92,.20),rgba(214,168,92,.05));
+  border-color:rgba(214,168,92,.45);
+  box-shadow:0 0 0 1px rgba(214,168,92,.18), 0 8px 22px -14px rgba(214,168,92,.7);
+}
+.avatar{
+  width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+  font-family:"Songti SC","SimSun",serif;font-size:16px;font-weight:700;flex:none;
+  background:radial-gradient(circle at 32% 28%,#fff8e8,#e8cfa4 62%,#cba874 100%);
+  color:#8c2c20;border:1px solid rgba(0,0,0,.25);box-shadow:inset 0 1px 2px rgba(255,255,255,.7);
+}
+.avatar.b{color:#1d232b}
+.seat .who{font-size:14px;font-weight:600;letter-spacing:.05em}
+.seat .meta{font-size:11px;color:#8b96a4;letter-spacing:.06em}
+.seat .tag{
+  margin-left:auto;font-size:11px;padding:3px 9px;border-radius:999px;
+  background:rgba(214,168,92,.16);color:#e2c489;border:1px solid rgba(214,168,92,.3);
+  letter-spacing:.08em;white-space:nowrap;
+}
+.seat .tag.think{background:rgba(120,180,255,.14);color:#9cc6ff;border-color:rgba(120,180,255,.3)}
+.seat .tag.think::after{content:"…"}
+
+/* 棋盘容器 */
+.board-wrap{
+  position:relative;width:100%;max-width:min(560px, calc(100vh - 300px));margin:0 auto;
+  aspect-ratio:800/888;border-radius:16px;overflow:hidden;
+  background:
+    linear-gradient(180deg,#efd8ae,#e4c391 55%,#d8b077);
+  box-shadow:
+    0 26px 50px -26px rgba(0,0,0,.85),
+    0 0 0 1px rgba(120,82,40,.55),
+    inset 0 0 60px rgba(150,100,50,.18);
+  touch-action:manipulation;
+  container-type:inline-size;
+}
+.board-wrap::after{ /* 木纹 */
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.30;mix-blend-mode:multiply;
+  background-image:
+    repeating-linear-gradient(92deg, rgba(120,80,40,.10) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(88deg, rgba(120,80,40,.06) 0 1px, transparent 1px 13px);
+}
+.board-wrap svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.layer{position:absolute;inset:0}
+
+/* 棋子 */
+.piece{
+  position:absolute;width:10.6%;aspect-ratio:1;transform:translate(-50%,-50%);
+  border-radius:50%;display:grid;place-items:center;
+  font-family:"KaiTi","STKaiti","Songti SC","SimSun",serif;
+  font-size:24px;
+  font-size:5.4cqw;font-weight:700;line-height:1;
+  color:#a52a1e;cursor:pointer;user-select:none;
+  background:
+    radial-gradient(circle at 34% 26%, #fffdf6 0%, #f6e8cd 45%, #e2c79c 78%, #cfae7f 100%);
+  box-shadow:
+    0 3px 6px rgba(60,35,10,.42),
+    inset 0 0 0 2px rgba(255,255,255,.55),
+    inset 0 -2px 4px rgba(150,105,55,.35);
+  transition:left .18s cubic-bezier(.2,.8,.3,1), top .18s cubic-bezier(.2,.8,.3,1), transform .12s, box-shadow .18s;
+  will-change:left,top;
+}
+.piece.b{color:#1d232b}
+.piece::before{
+  content:"";position:absolute;inset:6.5%;border-radius:50%;
+  border:1.4px solid currentColor;opacity:.55;
+}
+.piece.sel{
+  transform:translate(-50%,-50%) scale(1.06);
+  box-shadow:0 0 0 3px rgba(226,178,86,.95), 0 8px 16px rgba(60,35,10,.5), inset 0 0 0 2px rgba(255,255,255,.6);
+}
+.piece.last{box-shadow:0 0 0 2.5px rgba(226,178,86,.85), 0 0 16px rgba(226,178,86,.45), inset 0 0 0 2px rgba(255,255,255,.6)}
+.piece.check{animation:checkPulse 1.05s infinite}
+.piece.pop{animation:pop .26s ease-out}
+@keyframes pop{0%{transform:translate(-50%,-50%) scale(.86)}70%{transform:translate(-50%,-50%) scale(1.09)}100%{transform:translate(-50%,-50%) scale(1)}}
+@keyframes checkPulse{0%,100%{box-shadow:0 0 0 3px rgba(220,70,60,.9),0 0 20px rgba(220,70,60,.5)}50%{box-shadow:0 0 0 3px rgba(220,70,60,.45),0 0 8px rgba(220,70,60,.2)}}
+@media (hover:hover){ .piece:hover{filter:brightness(1.05)} }
+
+/* 可走点 / 可吃点 */
+.dot{
+  position:absolute;width:3.4%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  background:rgba(60,120,90,.55);box-shadow:0 0 0 2px rgba(255,255,255,.25);
+  animation:dotIn .16s ease-out;
+}
+.dot.cap{
+  width:9.4%;background:transparent;border:3px solid rgba(190,60,50,.75);
+  box-shadow:0 0 12px rgba(190,60,50,.35) inset;
+}
+@keyframes dotIn{from{opacity:0;transform:translate(-50%,-50%) scale(.4)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+
+/* 走子痕迹：起点虚线圈 */
+.from-mark{
+  position:absolute;width:9.2%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  border:2px dashed rgba(190,140,50,.85);opacity:.85;
+}
+
+/* ============ 侧栏 ============ */
+.panel{display:flex;flex-direction:column;gap:12px}
+.card{
+  border-radius:16px;padding:14px;background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.085);backdrop-filter:blur(10px);
+}
+.card h3{
+  margin:0 0 10px;font-size:12px;letter-spacing:.18em;color:#8b96a4;font-weight:600;
+}
+.status-line{font-size:15px;font-weight:600;letter-spacing:.04em;line-height:1.5}
+.status-line .muted{color:#8b96a4;font-weight:400;font-size:12px}
+.hint{font-size:12px;color:#8b96a4;margin-top:6px;line-height:1.6}
+.clock{display:flex;gap:14px;margin-top:10px;font-variant-numeric:tabular-nums;font-size:12px;color:#9aa5b3}
+.clock b{color:#e8dcc2;font-weight:600}
+
+.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.btn{
+  padding:11px 10px;border-radius:12px;font-size:13px;font-weight:600;letter-spacing:.04em;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.11);
+  transition:.16s;text-align:center;
+}
+.btn:hover{background:rgba(255,255,255,.13);transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.99)}
+.btn.primary{
+  background:linear-gradient(180deg,#e6c07a,#c99a4e);color:#2a1c08;border-color:rgba(255,255,255,.25);
+  box-shadow:0 10px 20px -12px rgba(230,192,122,.9);
+}
+.btn.danger{color:#f0a49c;border-color:rgba(220,90,80,.28)}
+.btn.wide{grid-column:1/-1}
+
+/* 记谱 */
+.moves{max-height:210px;overflow:auto;font-size:12.5px;line-height:1.9;color:#c7cfda;font-variant-numeric:tabular-nums}
+.moves .mv{display:flex;gap:8px;padding:2px 6px;border-radius:7px}
+.moves .mv:nth-child(odd){background:rgba(255,255,255,.028)}
+.moves .mv .n{color:#6f7c8a;width:22px;flex:none;text-align:right}
+.moves .mv.latest{background:rgba(226,178,86,.15);color:#f3dfb4}
+.moves .empty{color:#66707d;font-size:12px}
+
+/* ============ 弹层 ============ */
+.modal{
+  position:fixed;inset:0;z-index:50;display:none;place-items:center;padding:20px;
+  background:rgba(6,9,13,.72);backdrop-filter:blur(6px);
+}
+.modal.show{display:grid;animation:fade .18s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.sheet{
+  width:min(430px,100%);border-radius:22px;padding:24px;
+  background:linear-gradient(180deg,#1e2833,#151c25);
+  border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 40px 80px -30px rgba(0,0,0,.9);
+  animation:rise .24s cubic-bezier(.2,.9,.3,1);
+}
+@keyframes rise{from{transform:translateY(16px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+.sheet h2{
+  margin:0 0 4px;font-size:20px;letter-spacing:.14em;
+  font-family:"Songti SC","SimSun",serif;
+  background:linear-gradient(180deg,#f7e9cd,#d8b376);-webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.sheet p.sub{margin:0 0 18px;font-size:12.5px;color:#8592a1;letter-spacing:.05em}
+.field{margin-bottom:14px}
+.field .lab{font-size:11.5px;letter-spacing:.14em;color:#8592a1;margin-bottom:8px}
+.opts{display:flex;gap:8px;flex-wrap:wrap}
+.opt{
+  flex:1 1 0;min-width:82px;padding:11px 8px;border-radius:12px;text-align:center;font-size:13px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);transition:.16s;
+}
+.opt small{display:block;font-size:10.5px;color:#7d8896;margin-top:3px;letter-spacing:.02em}
+.opt:hover{background:rgba(255,255,255,.1)}
+.opt.on{
+  background:linear-gradient(180deg,rgba(226,178,86,.28),rgba(226,178,86,.12));
+  border-color:rgba(226,178,86,.6);color:#f7e6c3;box-shadow:0 0 0 1px rgba(226,178,86,.25) inset;
+}
+.opt.on small{color:#d8bd8d}
+.sheet .actions{display:flex;gap:10px;margin-top:20px}
+.sheet .actions .btn{flex:1;padding:13px}
+.result-big{
+  font-size:30px;letter-spacing:.2em;text-align:center;margin:10px 0 6px;
+  font-family:"Songti SC","SimSun",serif;
+}
+.result-sub{text-align:center;font-size:12.5px;color:#8b96a4;margin-bottom:18px;letter-spacing:.06em}
+.result-big.win{color:#e8c07a;text-shadow:0 0 26px rgba(232,192,122,.45)}
+.result-big.lose{color:#8fa3b8}
+.result-big.draw{color:#b8c4d2}
+
+/* 底部提示 */
+.foot{text-align:center;font-size:11px;color:#5d6773;letter-spacing:.1em;margin-top:14px}
+@media (max-width:880px){
+  .brand h1{font-size:19px}
+  .board-wrap{max-width:min(560px, calc(100vh - 330px))}
+  .moves{max-height:150px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== 顶栏 ===== -->
+  <div class="topbar">
+    <div class="brand">
+      <h1>弈熠生辉</h1>
+      <span>中国象棋 · 单机版</span>
+    </div>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="btnSound" title="音效开关">🔊</button>
+    <button class="icon-btn" id="btnFlip" title="翻转棋盘">⇅</button>
+    <button class="icon-btn" id="btnMenu" title="选择对局模式">☰</button>
+  </div>
+
+  <div class="main">
+    <!-- ===== 棋盘 ===== -->
+    <section class="stage">
+      <div class="seat" id="seatTop">
+        <div class="avatar b" id="avTop">将</div>
+        <div>
+          <div class="who" id="whoTop">黑方</div>
+          <div class="meta" id="metaTop">后手</div>
+        </div>
+        <div class="tag" id="tagTop" style="display:none"></div>
+      </div>
+
+      <div class="board-wrap" id="board">
+        <svg id="grid" viewBox="0 0 800 888" preserveAspectRatio="none"></svg>
+        <div class="layer" id="layerMarks"></div>
+        <div class="layer" id="layerPieces"></div>
+      </div>
+
+      <div class="seat active" id="seatBottom">
+        <div class="avatar" id="avBottom">帅</div>
+        <div>
+          <div class="who" id="whoBottom">红方</div>
+          <div class="meta" id="metaBottom">先手</div>
+        </div>
+        <div class="tag" id="tagBottom" style="display:none"></div>
+      </div>
+    </section>
+
+    <!-- ===== 侧栏 ===== -->
+    <aside class="panel">
+      <div class="card">
+        <h3>当前局面</h3>
+        <div class="status-line" id="statusText">请选择对局模式</div>
+        <div class="hint" id="statusHint">点击右上角「☰」开始一局</div>
+        <div class="clock">
+          <span>步数 <b id="plyCount">0</b></span>
+          <span>用时 <b id="clock">00:00</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>操作</h3>
+        <div class="btn-row">
+          <button class="btn" id="btnUndo">撤销</button>
+          <button class="btn" id="btnRestart">重开</button>
+          <button class="btn danger wide" id="btnResign">认输</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>记谱</h3>
+        <div class="moves" id="moves"><div class="empty">尚未落子</div></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="foot">弈熠生辉 · 中国象棋　|　纯前端离线运行　·　无需注册登录　·　棋谱只留在你的浏览器里</div>
+</div>
+
+<!-- ===== 开局设置 ===== -->
+<div class="modal show" id="modalSetup">
+  <div class="sheet">
+    <h2>开始对局</h2>
+    <p class="sub">选择一种模式，红方先行</p>
+
+    <div class="field">
+      <div class="lab">对局模式</div>
+      <div class="opts" id="optMode">
+        <button class="opt on" data-mode="ai">人机对弈<small>与电脑过招</small></button>
+        <button class="opt" data-mode="local">双人对弈<small>同屏轮流走</small></button>
+      </div>
+    </div>
+
+    <div class="field" id="fieldLevel">
+      <div class="lab">电脑难度</div>
+      <div class="opts" id="optLevel">
+        <button class="opt" data-level="1">入门<small>随手多</small></button>
+        <button class="opt on" data-level="2">普通<small>稳扎稳打</small></button>
+        <button class="opt" data-level="3">高手<small>算得较深</small></button>
+      </div>
+    </div>
+
+    <div class="field" id="fieldColor">
+      <div class="lab">我执</div>
+      <div class="opts" id="optColor">
+        <button class="opt on" data-color="r">红方<small>先行</small></button>
+        <button class="opt" data-color="b">黑方<small>后行</small></button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary wide" id="btnStart">开始</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 结果 ===== -->
+<div class="modal" id="modalResult">
+  <div class="sheet">
+    <div class="result-big" id="resultBig">红方胜</div>
+    <div class="result-sub" id="resultSub"></div>
+    <div class="actions">
+      <button class="btn" id="btnBackMenu">换模式</button>
+      <button class="btn primary" id="btnAgain">再来一局</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   一、规则引擎（与在线版同一份逻辑）
+   坐标 board[y][x]，y=0 黑底线、y=9 红底线；棋子两位串 rK/bK 等
+   ========================================================================= */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Xiangqi = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const RED = 'r';
+  const BLACK = 'b';
+  const MATE = 100000;
+
+  const VALUE = { K: 10000, R: 900, C: 450, N: 400, B: 200, A: 200, P: 100 };
+
+  const NAME = {
+    r: { K: '帅', A: '仕', B: '相', N: '马', R: '车', C: '炮', P: '兵' },
+    b: { K: '将', A: '士', B: '象', N: '马', R: '车', C: '炮', P: '卒' },
+  };
+
+  const KING_DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  const DIAG_DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+  const KNIGHT_MOVES = [
+    [-2, -1, -1, 0], [-2, 1, -1, 0], [2, -1, 1, 0], [2, 1, 1, 0],
+    [-1, -2, 0, -1], [1, -2, 0, -1], [-1, 2, 0, 1], [1, 2, 0, 1],
+  ];
+
+  function inBoard(y, x) { return y >= 0 && y < 10 && x >= 0 && x < 9; }
+
+  function inPalace(side, y, x) {
+    if (x < 3 || x > 5) return false;
+    return side === RED ? (y >= 7 && y <= 9) : (y >= 0 && y <= 2);
+  }
+
+  function createBoard() {
+    const b = Array.from({ length: 10 }, () => new Array(9).fill(null));
+    const back = ['R', 'N', 'B', 'A', 'K', 'A', 'B', 'N', 'R'];
+    for (let x = 0; x < 9; x++) { b[0][x] = BLACK + back[x]; b[9][x] = RED + back[x]; }
+    b[2][1] = 'bC'; b[2][7] = 'bC';
+    b[7][1] = 'rC'; b[7][7] = 'rC';
+    [0, 2, 4, 6, 8].forEach((x) => { b[3][x] = 'bP'; b[6][x] = 'rP'; });
+    return b;
+  }
+
+  function cloneBoard(b) { return b.map((row) => row.slice()); }
+  function sideOf(p) { return p ? p[0] : null; }
+  function typeOf(p) { return p ? p[1] : null; }
+  function opposite(side) { return side === RED ? BLACK : RED; }
+  function pieceName(p) { return p ? NAME[p[0]][p[1]] : ''; }
+
+  function genMoves(board, side, out) {
+    const list = out || [];
+    for (let y = 0; y < 10; y++) {
+      const row = board[y];
+      for (let x = 0; x < 9; x++) {
+        const p = row[x];
+        if (!p || p[0] !== side) continue;
+        const t = p[1];
+
+        if (t === 'K') {
+          for (let i = 0; i < 4; i++) {
+            const ny = y + KING_DIRS[i][0], nx = x + KING_DIRS[i][1];
+            if (!inPalace(side, ny, nx)) continue;
+            const q = board[ny][nx];
+            if (q && q[0] === side) continue;
+            list.push({ fy: y, fx: x, ty: ny, tx: nx });
+          }
+        } else if (t === 'A') {
+          for (let i = 0; i < 4; i++) {
+            const ny = y + DIAG_DIRS[i][0], nx = x + DIAG_DIRS[i][1];
+            if (!inPalace(side, ny, nx)) continue;
+            const q = board[ny][nx];
+            if (q && q[0] === side) continue;
+            list.push({ fy: y, fx: x, ty: ny, tx: nx });
+          }
+        } else if (t === 'B') {
+          for (let i = 0; i < 4; i++) {
+            const dy = DIAG_DIRS[i][0] * 2, dx = DIAG_DIRS[i][1] * 2;
+            const ny = y + dy, nx = x + dx;
+            if (!inBoard(ny, nx)) continue;
+            if (side === RED ? ny < 5 : ny > 4) continue;
+            if (board[y + dy / 2][x + dx / 2]) continue;
+            const q = board[ny][nx];
+            if (q && q[0] === side) continue;
+            list.push({ fy: y, fx: x, ty: ny, tx: nx });
+          }
+        } else if (t === 'N') {
+          for (let i = 0; i < 8; i++) {
+            const m = KNIGHT_MOVES[i];
+            const ny = y + m[0], nx = x + m[1];
+            if (!inBoard(ny, nx)) continue;
+            if (board[y + m[2]][x + m[3]]) continue;
+            const q = board[ny][nx];
+            if (q && q[0] === side) continue;
+            list.push({ fy: y, fx: x, ty: ny, tx: nx });
+          }
+        } else if (t === 'R' || t === 'C') {
+          for (let i = 0; i < 4; i++) {
+            const dy = KING_DIRS[i][0], dx = KING_DIRS[i][1];
+            let ny = y + dy, nx = x + dx;
+            while (inBoard(ny, nx) && !board[ny][nx]) {
+              list.push({ fy: y, fx: x, ty: ny, tx: nx });
+              ny += dy; nx += dx;
+            }
+            if (!inBoard(ny, nx)) continue;
+            const first = board[ny][nx];
+            if (t === 'R') {
+              if (first[0] !== side) list.push({ fy: y, fx: x, ty: ny, tx: nx });
+            } else {
+              ny += dy; nx += dx;
+              while (inBoard(ny, nx) && !board[ny][nx]) { ny += dy; nx += dx; }
+              if (!inBoard(ny, nx)) continue;
+              const target = board[ny][nx];
+              if (target && target[0] !== side) list.push({ fy: y, fx: x, ty: ny, tx: nx });
+            }
+          }
+        } else if (t === 'P') {
+          const fwd = side === RED ? -1 : 1;
+          const ny = y + fwd;
+          if (inBoard(ny, x)) {
+            const q = board[ny][x];
+            if (!q || q[0] !== side) list.push({ fy: y, fx: x, ty: ny, tx: x });
+          }
+          const crossed = side === RED ? y <= 4 : y >= 5;
+          if (crossed) {
+            for (const dx of [-1, 1]) {
+              const nx = x + dx;
+              if (!inBoard(y, nx)) continue;
+              const q = board[y][nx];
+              if (!q || q[0] !== side) list.push({ fy: y, fx: x, ty: y, tx: nx });
+            }
+          }
+        }
+      }
+    }
+    return list;
+  }
+
+  function findKing(board, side) {
+    const target = side + 'K';
+    for (let y = 0; y < 10; y++) {
+      for (let x = 0; x < 9; x++) if (board[y][x] === target) return { y, x };
+    }
+    return null;
+  }
+
+  function isAttacked(board, y, x, by) {
+    for (let i = 0; i < 4; i++) {
+      const dy = KING_DIRS[i][0], dx = KING_DIRS[i][1];
+      let ny = y + dy, nx = x + dx;
+      while (inBoard(ny, nx) && !board[ny][nx]) { ny += dy; nx += dx; }
+      if (!inBoard(ny, nx)) continue;
+      const p1 = board[ny][nx];
+      if (p1[0] === by) {
+        if (p1[1] === 'R') return true;
+        if (p1[1] === 'K' && dx === 0) return true;
+      }
+      ny += dy; nx += dx;
+      while (inBoard(ny, nx) && !board[ny][nx]) { ny += dy; nx += dx; }
+      if (!inBoard(ny, nx)) continue;
+      const p2 = board[ny][nx];
+      if (p2[0] === by && p2[1] === 'C') return true;
+    }
+    for (let i = 0; i < 8; i++) {
+      const m = KNIGHT_MOVES[i];
+      const ky = y - m[0], kx = x - m[1];
+      if (!inBoard(ky, kx)) continue;
+      const p = board[ky][kx];
+      if (!p || p[0] !== by || p[1] !== 'N') continue;
+      if (!board[ky + m[2]][kx + m[3]]) return true;
+    }
+    if (by === RED) {
+      if (inBoard(y + 1, x) && board[y + 1][x] === 'rP') return true;
+      if (y <= 4) {
+        if (inBoard(y, x - 1) && board[y][x - 1] === 'rP') return true;
+        if (inBoard(y, x + 1) && board[y][x + 1] === 'rP') return true;
+      }
+    } else {
+      if (inBoard(y - 1, x) && board[y - 1][x] === 'bP') return true;
+      if (y >= 5) {
+        if (inBoard(y, x - 1) && board[y][x - 1] === 'bP') return true;
+        if (inBoard(y, x + 1) && board[y][x + 1] === 'bP') return true;
+      }
+    }
+    return false;
+  }
+
+  function inCheck(board, side) {
+    const k = findKing(board, side);
+    if (!k) return true;
+    return isAttacked(board, k.y, k.x, opposite(side));
+  }
+
+  function kingsFacing(board) {
+    const rk = findKing(board, RED), bk = findKing(board, BLACK);
+    if (!rk || !bk || rk.x !== bk.x) return false;
+    for (let y = bk.y + 1; y < rk.y; y++) if (board[y][rk.x]) return false;
+    return true;
+  }
+
+  function applyMove(board, m) {
+    const captured = board[m.ty][m.tx];
+    board[m.ty][m.tx] = board[m.fy][m.fx];
+    board[m.fy][m.fx] = null;
+    return captured;
+  }
+
+  function undoMove(board, m, captured) {
+    board[m.fy][m.fx] = board[m.ty][m.tx];
+    board[m.ty][m.tx] = captured || null;
+  }
+
+  function legalMoves(board, side) {
+    const all = genMoves(board, side);
+    const res = [];
+    for (let i = 0; i < all.length; i++) {
+      const m = all[i];
+      const cap = applyMove(board, m);
+      const ok = !inCheck(board, side) && !kingsFacing(board);
+      undoMove(board, m, cap);
+      if (ok) res.push(m);
+    }
+    return res;
+  }
+
+  function gameStatus(board, side) {
+    const moves = legalMoves(board, side);
+    if (moves.length > 0) return 'playing';
+    return inCheck(board, side) ? 'checkmate' : 'stalemate';
+  }
+
+  function boardKey(board, side) {
+    let s = side;
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 9; x++) s += board[y][x] || '.';
+    return s;
+  }
+
+  function findMove(board, side, fy, fx, ty, tx) {
+    const all = legalMoves(board, side);
+    for (const m of all) if (m.fy === fy && m.fx === fx && m.ty === ty && m.tx === tx) return m;
+    return null;
+  }
+
+  function positionValue(type, side, y, x) {
+    const ry = side === RED ? y : 9 - y;
+    const centerDist = Math.abs(4 - x);
+    switch (type) {
+      case 'P': {
+        let v = Math.max(0, 6 - ry) * 6;
+        if (ry <= 4) v += 8;
+        if (centerDist <= 2) v += 4;
+        return v;
+      }
+      case 'N': return (4 - centerDist) * 4 + (ry <= 4 ? 6 : 0);
+      case 'C': return (4 - centerDist) * 3 + (ry <= 4 ? 4 : 0);
+      case 'R': return (4 - centerDist) * 2 + (ry <= 4 ? 6 : 0);
+      default: return 0;
+    }
+  }
+
+  function evaluate(board, side) {
+    let score = 0;
+    for (let y = 0; y < 10; y++) {
+      for (let x = 0; x < 9; x++) {
+        const p = board[y][x];
+        if (!p) continue;
+        const v = VALUE[p[1]] + positionValue(p[1], p[0], y, x);
+        score += p[0] === RED ? v : -v;
+      }
+    }
+    return side === RED ? score : -score;
+  }
+
+  function orderMoves(board, moves) {
+    for (const m of moves) {
+      const victim = board[m.ty][m.tx];
+      const attacker = board[m.fy][m.fx];
+      m._score = victim ? VALUE[victim[1]] * 10 - VALUE[attacker[1]] : 0;
+    }
+    moves.sort((a, b) => b._score - a._score);
+    return moves;
+  }
+
+  function search(board, side, depth, alpha, beta, ply, ctx) {
+    ctx.nodes++;
+    if ((ctx.nodes & 511) === 0 && Date.now() > ctx.deadline) {
+      ctx.timeout = true;
+      return 0;
+    }
+    const moves = orderMoves(board, genMoves(board, side));
+    if (depth <= 0) return evaluate(board, side);
+
+    let best = -MATE * 2;
+    let legal = 0;
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      const cap = applyMove(board, m);
+      if (inCheck(board, side) || kingsFacing(board)) { undoMove(board, m, cap); continue; }
+      legal++;
+      const score = -search(board, opposite(side), depth - 1, -beta, -alpha, ply + 1, ctx);
+      undoMove(board, m, cap);
+      if (ctx.timeout) return 0;
+      if (score > best) best = score;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    if (legal === 0) return -MATE + ply;
+    return best;
+  }
+
+  function think(board, side, level) {
+    const conf = {
+      1: { depth: 2, time: 320, noise: 65 },
+      2: { depth: 4, time: 900, noise: 0 },
+      3: { depth: 5, time: 1400, noise: 0 },
+    }[level] || { depth: 4, time: 900, noise: 0 };
+
+    const rootMoves = legalMoves(board, side);
+    if (!rootMoves.length) return null;
+    if (level === 1 && Math.random() < 0.2) {
+      return rootMoves[Math.floor(Math.random() * rootMoves.length)];
+    }
+
+    const ctx = { nodes: 0, deadline: Date.now() + conf.time, timeout: false };
+    orderMoves(board, rootMoves);
+    let best = rootMoves[0];
+    let bestScore = -Infinity;
+
+    for (let depth = 1; depth <= conf.depth; depth++) {
+      let alpha = -Infinity, beta = Infinity;
+      let localBest = null, localScore = -Infinity;
+      for (const m of rootMoves) {
+        const cap = applyMove(board, m);
+        let score = -search(board, opposite(side), depth - 1, -beta, -alpha, 1, ctx);
+        undoMove(board, m, cap);
+        if (ctx.timeout) break;
+        if (conf.noise) score += Math.random() * conf.noise * 2 - conf.noise;
+        if (score > localScore) { localScore = score; localBest = m; }
+        if (score > alpha) alpha = score;
+      }
+      if (ctx.timeout && !localBest) break;
+      if (localBest) { best = localBest; bestScore = localScore; }
+      if (ctx.timeout) break;
+      if (Math.abs(bestScore) > MATE - 1000) break;
+    }
+    return best;
+  }
+
+  const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  function fileLabel(side, x) { return side === RED ? CN_NUM[8 - x] : String(x + 1); }
+
+  function moveToChinese(board, m) {
+    const p = board[m.fy][m.fx];
+    if (!p) return '';
+    const side = p[0];
+    const name = NAME[side][p[1]];
+    const fromFile = fileLabel(side, m.fx);
+    const toFile = fileLabel(side, m.tx);
+    const forward = side === RED ? m.ty < m.fy : m.ty > m.fy;
+    const backward = side === RED ? m.ty > m.fy : m.ty < m.fy;
+    const isLinear = p[1] === 'R' || p[1] === 'C' || p[1] === 'P' || p[1] === 'K';
+    if (m.ty === m.fy) return name + fromFile + '平' + toFile;
+    const action = forward ? '进' : (backward ? '退' : '平');
+    if (isLinear) {
+      const steps = Math.abs(m.ty - m.fy);
+      return name + fromFile + action + (side === RED ? CN_NUM[steps - 1] : steps);
+    }
+    return name + fromFile + action + toFile;
+  }
+
+  return {
+    RED, BLACK, MATE, VALUE, NAME,
+    createBoard, cloneBoard, genMoves, legalMoves, findMove,
+    applyMove, undoMove, inCheck, kingsFacing, findKing, isAttacked,
+    gameStatus, boardKey, evaluate, think, pieceName, moveToChinese,
+    sideOf, typeOf, opposite, inBoard, inPalace,
+  };
+});
+
+/* =========================================================================
+   二、音效（Web Audio 实时合成，无音频文件）
+   ========================================================================= */
+const Sound = (() => {
+  let ctx = null;
+  let on = localStorage.getItem('xq_lite_sound') !== '0';
+
+  function ac() {
+    if (!ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      ctx = new C();
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  function noiseBurst(dur, freq, q, gain) {
+    const c = ac(); if (!c) return;
+    const len = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    const src = c.createBufferSource(); src.buffer = buf;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+    const g = c.createGain(); g.gain.value = gain;
+    src.connect(bp).connect(g).connect(c.destination);
+    src.start();
+  }
+
+  function tone(freq, dur, gain, type) {
+    const c = ac(); if (!c) return;
+    const o = c.createOscillator(); o.type = type || 'triangle'; o.frequency.value = freq;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(gain, c.currentTime + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    o.connect(g).connect(c.destination);
+    o.start(); o.stop(c.currentTime + dur + 0.02);
+  }
+
+  return {
+    isOn: () => on,
+    toggle() { on = !on; localStorage.setItem('xq_lite_sound', on ? '1' : '0'); return on; },
+    unlock() { ac(); },
+    move() { if (!on) return; noiseBurst(0.07, 1500, 1.1, 0.5); tone(196, 0.1, 0.14, 'triangle'); },
+    capture() { if (!on) return; noiseBurst(0.12, 900, 0.9, 0.6); tone(120, 0.18, 0.2, 'sine'); },
+    check() { if (!on) return; tone(880, 0.1, 0.16, 'square'); setTimeout(() => tone(1180, 0.12, 0.14, 'square'), 90); },
+    over(win) {
+      if (!on) return;
+      const seq = win ? [523, 659, 784, 1046] : [523, 415, 349, 262];
+      seq.forEach((f, i) => setTimeout(() => tone(f, 0.28, 0.13, 'sine'), i * 130));
+    },
+    invalid() { if (!on) return; tone(180, 0.08, 0.1, 'sawtooth'); },
+  };
+})();
+
+/* =========================================================================
+   三、界面与对局流程
+   ========================================================================= */
+const X = window.Xiangqi;
+
+const GEO = { W: 800, H: 888, M: 48, CELL: 88 };
+const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+const el = (id) => document.getElementById(id);
+const boardEl = el('board');
+const layerPieces = el('layerPieces');
+const layerMarks = el('layerMarks');
+const svgGrid = el('grid');
+
+/** 对局状态 */
+const S = {
+  mode: 'ai',
+  level: 2,
+  myColor: 'r',
+  board: null,
+  turn: 'r',
+  sel: null,
+  legal: [],
+  stack: [],       // 历史：{m, cap, turn}
+  moves: [],       // 记谱：{text, side}
+  last: null,      // 上一步 {m, side}
+  flip: false,
+  over: false,
+  thinking: false,
+  started: false,
+  startedAt: 0,
+  quietPlies: 0,   // 连续无吃子步数，超过 120 判和
+  token: 0,        // 用于作废过期的 AI 定时器
+  soundOn: true,
+};
+
+/* ---------- 棋盘经纬线（SVG） ---------- */
+function buildGrid() {
+  const { W, M, CELL } = GEO;
+  const top = M, bottom = M + CELL * 9, left = M, right = M + CELL * 8;
+  const midTop = M + CELL * 4, midBottom = M + CELL * 5;
+  let s = '';
+  const line = (x1, y1, x2, y2, w, color) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color || '#7a5230'}" stroke-width="${w || 2.2}" stroke-linecap="round"/>`;
+
+  // 外框（双线）
+  s += `<rect x="${left - 8}" y="${top - 8}" width="${right - left + 16}" height="${bottom - top + 16}" fill="none" stroke="#6d4626" stroke-width="3.4"/>`;
+  s += `<rect x="${left - 2}" y="${top - 2}" width="${right - left + 4}" height="${bottom - top + 4}" fill="none" stroke="#8a6039" stroke-width="1.6" opacity=".85"/>`;
+
+  // 横线 10 条
+  for (let y = 0; y <= 9; y++) {
+    const yy = top + y * CELL;
+    s += line(left, yy, right, yy, 2.2);
+  }
+  // 竖线 9 条：两侧贯通，中间 7 条在河界断开
+  for (let x = 0; x <= 8; x++) {
+    const xx = left + x * CELL;
+    if (x === 0 || x === 8) {
+      s += line(xx, top, xx, bottom, 2.2);
+    } else {
+      s += line(xx, top, xx, midTop, 2.2);
+      s += line(xx, midBottom, xx, bottom, 2.2);
+    }
+  }
+  // 九宫斜线
+  s += line(left + 3 * CELL, top, left + 5 * CELL, top + 2 * CELL, 2);
+  s += line(left + 5 * CELL, top, left + 3 * CELL, top + 2 * CELL, 2);
+  s += line(left + 3 * CELL, top + 7 * CELL, left + 5 * CELL, top + 9 * CELL, 2);
+  s += line(left + 5 * CELL, top + 7 * CELL, left + 3 * CELL, top + 9 * CELL, 2);
+
+  // 炮位与兵位的十字标记
+  const marks = [[2, 1], [2, 7], [7, 1], [7, 7], [3, 0], [3, 2], [3, 4], [3, 6], [3, 8], [6, 0], [6, 2], [6, 4], [6, 6], [6, 8]];
+  const d = 7, len = 13;
+  for (const [row, col] of marks) {
+    const cx = left + col * CELL, cy = top + row * CELL;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sy]) => {
+      if (col === 0 && sx < 0) return;
+      if (col === 8 && sx > 0) return;
+      s += line(cx + sx * d, cy + sy * d, cx + sx * (d + len), cy + sy * d, 2);
+      s += line(cx + sx * d, cy + sy * d, cx + sx * d, cy + sy * (d + len), 2);
+    });
+  }
+
+  // 楚河汉界
+  const midY = (midTop + midBottom) / 2 + 6;
+  s += `<text x="${left + CELL * 2}" y="${midY}" text-anchor="middle" font-size="46" letter-spacing="10"
+        font-family="KaiTi,STKaiti,Songti SC,SimSun,serif" fill="#8a6039" opacity=".92">楚 河</text>`;
+  s += `<text x="${left + CELL * 6}" y="${midY}" text-anchor="middle" font-size="46" letter-spacing="10"
+        font-family="KaiTi,STKaiti,Songti SC,SimSun,serif" fill="#8a6039" opacity=".92">漢 界</text>`;
+
+  svgGrid.innerHTML = s;
+}
+
+/* ---------- 坐标换算 ---------- */
+function posStyle(y, x) {
+  const { W, H, M, CELL } = GEO;
+  // flip=true 时黑方在下，坐标整体翻转
+  const vy = S.flip ? 9 - y : y;
+  const vx = S.flip ? 8 - x : x;
+  return `left:${((M + vx * CELL) / W * 100).toFixed(3)}%;top:${((M + vy * CELL) / H * 100).toFixed(3)}%;`;
+}
+
+/* ---------- 渲染 ---------- */
+function render() {
+  const b = S.board;
+  const checkSide = S.over ? null : S.turn;
+  const inCheckNow = checkSide ? X.inCheck(b, checkSide) : false;
+  const kingPos = inCheckNow ? X.findKing(b, checkSide) : null;
+  const lastTo = S.last ? `${S.last.m.ty},${S.last.m.tx}` : '';
+
+  let pieces = '';
+  for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < 9; x++) {
+      const p = b[y][x];
+      if (!p) continue;
+      const side = p[0];
+      const cls = ['piece', side === 'b' ? 'b' : ''];
+      if (S.sel && S.sel.y === y && S.sel.x === x) cls.push('sel');
+      if (lastTo === `${y},${x}`) cls.push('last');
+      if (kingPos && kingPos.y === y && kingPos.x === x) cls.push('check');
+      pieces += `<div class="${cls.join(' ')}" style="${posStyle(y, x)}" data-y="${y}" data-x="${x}">${X.pieceName(p)}</div>`;
+    }
+  }
+  layerPieces.innerHTML = pieces;
+
+  let marks = '';
+  // 上一步起点
+  if (S.last) {
+    marks += `<div class="from-mark" style="${posStyle(S.last.m.fy, S.last.m.fx)}"></div>`;
+  }
+  // 可走点
+  for (const m of S.legal) {
+    const isCap = !!b[m.ty][m.tx];
+    marks += `<div class="dot${isCap ? ' cap' : ''}" style="${posStyle(m.ty, m.tx)}"></div>`;
+  }
+  layerMarks.innerHTML = marks;
+
+  renderStatus();
+  renderMoves();
+  renderSeats();
+}
+
+function renderStatus() {
+  const st = el('statusText');
+  const hint = el('statusHint');
+  el('plyCount').textContent = S.moves.length;
+
+  if (!S.started) {
+    st.textContent = '请选择对局模式';
+    hint.textContent = '点击右上角「☰」开始一局';
+    return;
+  }
+  if (S.over) {
+    st.innerHTML = S.overText || '对局结束';
+    hint.textContent = S.overHint || '';
+    return;
+  }
+  if (S.thinking) {
+    st.innerHTML = '电脑正在思考<span class="muted">…</span>';
+    hint.textContent = '落子后会金色高亮标出电脑走了哪一步';
+    return;
+  }
+  const sideName = S.turn === 'r' ? '红方' : '黑方';
+  const mine = S.mode === 'ai' ? (S.turn === S.myColor) : true;
+  const checked = X.inCheck(S.board, S.turn);
+
+  if (S.mode === 'ai') {
+    st.innerHTML = (mine ? '轮到你走棋' : '轮到电脑走棋') + (checked ? '<span style="color:#e8796c"> · 将军</span>' : '');
+  } else {
+    st.innerHTML = '轮到' + sideName + '走棋' + (checked ? '<span style="color:#e8796c"> · 将军</span>' : '');
+  }
+  let hintText;
+  if (checked) hintText = '帅（将）正被攻击，必须应将';
+  else if (S.sel) hintText = '再点一下落点即可走子';
+  else hintText = '点棋子选中，再点目标位置';
+
+  if (S.lastText) {
+    const who = (S.mode === 'ai' && S.last && S.last.side !== S.myColor) ? '电脑刚走' : '上一步';
+    hintText = who + '：' + S.lastText + (S.sel ? '　·　再点落点' : '');
+  }
+  hint.textContent = hintText;
+}
+
+function renderMoves() {
+  const box = el('moves');
+  if (!S.moves.length) {
+    box.innerHTML = '<div class="empty">尚未落子</div>';
+    return;
+  }
+  box.innerHTML = S.moves.map((mv, i) => {
+    const last = i === S.moves.length - 1 ? ' latest' : '';
+    return `<div class="mv${last}"><span class="n">${i + 1}</span><span>${mv.text}</span></div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderSeats() {
+  const topIsBlack = !S.flip;
+  const bottomSide = S.flip ? 'b' : 'r';
+  const topSide = S.flip ? 'r' : 'b';
+
+  const label = (side) => (side === 'r' ? '红方' : '黑方');
+  const avatarChar = (side) => (side === 'r' ? '帅' : '将');
+
+  el('whoTop').textContent = S.mode === 'ai'
+    ? (topSide === S.myColor ? '你（' + label(topSide) + '）' : '电脑（' + label(topSide) + '）')
+    : label(topSide);
+  el('whoBottom').textContent = S.mode === 'ai'
+    ? (bottomSide === S.myColor ? '你（' + label(bottomSide) + '）' : '电脑（' + label(bottomSide) + '）')
+    : label(bottomSide);
+
+  el('metaTop').textContent = topSide === 'r' ? '先手' : '后手';
+  el('metaBottom').textContent = bottomSide === 'r' ? '先手' : '后手';
+
+  el('avTop').textContent = avatarChar(topSide);
+  el('avTop').className = 'avatar' + (topSide === 'b' ? ' b' : '');
+  el('avBottom').textContent = avatarChar(bottomSide);
+  el('avBottom').className = 'avatar' + (bottomSide === 'b' ? ' b' : '');
+
+  el('seatTop').classList.toggle('active', !S.over && S.turn === topSide);
+  el('seatBottom').classList.toggle('active', !S.over && S.turn === bottomSide);
+
+  // 思考标签
+  const tagTop = el('tagTop'), tagBottom = el('tagBottom');
+  const thinkingSide = S.thinking ? S.turn : null;
+  const setTag = (node, side) => {
+    if (S.over) { node.style.display = 'none'; return; }
+    if (thinkingSide === side) { node.style.display = ''; node.className = 'tag think'; node.textContent = '思考中'; return; }
+    if (S.mode === 'ai' && S.started && side === S.turn) { node.style.display = ''; node.className = 'tag'; node.textContent = '该走棋了'; return; }
+    node.style.display = 'none';
+  };
+  setTag(tagTop, topSide);
+  setTag(tagBottom, bottomSide);
+}
+
+/* ---------- 走子 ---------- */
+function doMove(m) {
+  const b = S.board;
+  const captured = b[m.ty][m.tx];
+  const text = X.moveToChinese(b, m);
+  const side = b[m.fy][m.fx][0];
+
+  X.applyMove(b, m);
+  S.stack.push({ m: { fy: m.fy, fx: m.fx, ty: m.ty, tx: m.tx }, cap: captured, turn: S.turn });
+  S.moves.push({ text, side });
+  S.last = { m: { fy: m.fy, fx: m.fx, ty: m.ty, tx: m.tx }, side };
+  S.lastText = text;
+  S.sel = null;
+  S.legal = [];
+  S.quietPlies = captured ? 0 : S.quietPlies + 1;
+  S.turn = X.opposite(S.turn);
+
+  if (captured) Sound.capture(); else Sound.move();
+
+  render();
+
+  // 动画：给刚落点加 pop
+  const target = layerPieces.querySelector(`[data-y="${m.ty}"][data-x="${m.tx}"]`);
+  if (target) target.classList.add('pop');
+
+  const status = X.gameStatus(S.board, S.turn);
+  if (status === 'checkmate') return finishByMate('将死');
+  if (status === 'stalemate') return finishByMate('困毙');
+  if (X.inCheck(S.board, S.turn)) Sound.check();
+  if (S.quietPlies >= 120) return finish('draw', '长时间无吃子，判和');
+
+  scheduleAI();
+}
+
+function scheduleAI() {
+  if (S.mode !== 'ai' || S.over || S.turn === S.myColor) return;
+
+  const token = ++S.token;
+  S.thinking = true;
+  render();
+
+  const minThink = S.level === 3 ? 900 : 700;
+  const fan = 260;
+  const wait = minThink + Math.random() * fan;
+
+  setTimeout(() => {
+    if (token !== S.token || S.over) return;
+    // 让出一次渲染，确保"思考中"已经画出来
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (token !== S.token || S.over) return;
+        const move = X.think(S.board, S.turn, S.level);
+        S.thinking = false;
+        if (!move) {
+          finishByMate('无子可动');
+          return;
+        }
+        doMove(move);
+      }, 40);
+    });
+  }, wait);
+}
+
+/* ---------- 结束 ---------- */
+function finish(kind, reason) {
+  S.over = true;
+  S.thinking = false;
+  S.token++;               // 作废未执行完的 AI 定时器
+  let title = '', sub = '';
+
+  if (kind === 'draw') {
+    title = '和棋';
+    sub = reason || '双方握手言和';
+  } else if (S.mode === 'ai') {
+    const winner = kind;                   // 'r' / 'b'
+    const iWin = winner === S.myColor;
+    title = iWin ? '你赢了' : '你输了';
+    sub = (winner === 'r' ? '红方胜' : '黑方胜') + ' · ' + (reason || '');
+  } else {
+    title = kind === 'r' ? '红方胜' : '黑方胜';
+    sub = reason || '';
+  }
+
+  S.overText = title + (sub ? '<div class="muted" style="font-size:12px;margin-top:4px">' + sub + '</div>' : '');
+  S.overHint = '本局共 ' + S.moves.length + ' 步';
+  render();
+
+  const big = el('resultBig');
+  big.className = 'result-big ' + ((kind === 'draw') ? 'draw' : ((S.mode === 'ai') ? (kind === S.myColor ? 'win' : 'lose') : 'win'));
+  big.textContent = title;
+  el('resultSub').textContent = sub + ' · 共 ' + S.moves.length + ' 步';
+  el('modalResult').classList.add('show');
+
+  Sound.over(S.mode === 'ai' ? kind === S.myColor : true);
+}
+
+function finishByMate(reason) {
+  // 当前轮到的这方无着可走 → 判负
+  const loser = S.turn;
+  finish(X.opposite(loser), reason);
+}
+
+/* ---------- 点击交互 ---------- */
+function onBoardClick(ev) {
+  if (!S.started || S.over || S.thinking) return;
+  if (S.mode === 'ai' && S.turn !== S.myColor) return;
+
+  const rect = boardEl.getBoundingClientRect();
+  const px = (ev.clientX - rect.left) / rect.width;
+  const py = (ev.clientY - rect.top) / rect.height;
+
+  const { W, H, M, CELL } = GEO;
+  let cx = Math.round((px * W - M) / CELL);
+  let cy = Math.round((py * H - M) / CELL);
+  if (cx < 0 || cx > 8 || cy < 0 || cy > 9) return;
+
+  // 翻转时还原
+  const x = S.flip ? 8 - cx : cx;
+  const y = S.flip ? 9 - cy : cy;
+
+  const p = S.board[y][x];
+
+  // 1) 已选中 → 尝试走子
+  if (S.sel) {    const target = S.legal.find((m) => m.ty === y && m.tx === x);
+    if (target) { doMove(target); return; }
+    // 点到自己的另一枚棋子 → 换选
+    if (p && p[0] === S.turn) { selectPiece(y, x); return; }
+    // 否则取消选择
+    S.sel = null; S.legal = []; Sound.invalid(); render(); return;
+  }
+
+  // 2) 未选中 → 选自己的棋子
+  if (p && p[0] === S.turn) { selectPiece(y, x); return; }
+  if (p) Sound.invalid();
+}
+
+function selectPiece(y, x) {
+  S.sel = { y, x };
+  S.legal = X.legalMoves(S.board, S.turn).filter((m) => m.fy === y && m.fx === x);
+  if (!S.legal.length) { Sound.invalid(); }
+  render();
+}
+
+/* ---------- 撤销 / 重开 / 认输 ---------- */
+function undo() {
+  if (!S.started || S.over || S.thinking) {
+    if (S.thinking) return;
+    return;
+  }
+  if (!S.stack.length) return;
+
+  const back = () => {
+    const rec = S.stack.pop();
+    X.undoMove(S.board, rec.m, rec.cap);
+    S.turn = rec.turn;
+    S.moves.pop();
+    S.quietPlies = Math.max(0, S.quietPlies - (rec.cap ? 0 : 1));
+  };
+
+  back();
+  // 人机模式下撤到轮到自己
+  if (S.mode === 'ai' && S.turn !== S.myColor && S.stack.length) back();
+  // 人机执黑时，撤销后可能轮到电脑，再撤一步
+  if (S.mode === 'ai' && S.turn !== S.myColor && S.stack.length) back();
+
+  S.last = S.stack.length ? { m: S.stack[S.stack.length - 1].m, side: S.stack[S.stack.length - 1].turn } : null;
+  S.lastText = S.moves.length ? S.moves[S.moves.length - 1].text : '';
+  S.sel = null; S.legal = []; S.token++; S.thinking = false;
+  render();
+  scheduleAI();
+}
+
+function resign() {
+  if (!S.started || S.over) return;
+  const ok = window.confirm('确定认输？');
+  if (!ok) return;
+  S.token++;
+  if (S.mode === 'ai') {
+    finish(X.opposite(S.myColor), '认输');
+  } else {
+    finish(X.opposite(S.turn), '认输');
+  }
+}
+
+/* ---------- 新开一局 ---------- */
+function newGame(opts) {
+  Object.assign(S, {
+    mode: opts.mode,
+    level: opts.level,
+    myColor: opts.myColor,
+    board: X.createBoard(),
+    turn: 'r',
+    sel: null,
+    legal: [],
+    stack: [],
+    moves: [],
+    last: null,
+    lastText: '',
+    over: false,
+    thinking: false,
+    started: true,
+    overText: '',
+    overHint: '',
+    quietPlies: 0,
+    token: S.token + 1,
+    startedAt: Date.now(),
+  });
+  S.flip = (S.mode === 'ai') ? (S.myColor === 'b') : false;
+  el('modalSetup').classList.remove('show');
+  el('modalResult').classList.remove('show');
+  render();
+  scheduleAI();
+}
+
+/* ---------- 计时 ---------- */
+setInterval(() => {
+  if (!S.started || S.over) return;
+  const s = Math.floor((Date.now() - S.startedAt) / 1000);
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  el('clock').textContent = mm + ':' + ss;
+}, 1000);
+
+/* ---------- 事件绑定 ---------- */
+boardEl.addEventListener('click', onBoardClick);
+
+el('btnUndo').addEventListener('click', undo);
+el('btnRestart').addEventListener('click', () => {
+  if (S.started && !S.over && S.moves.length && !window.confirm('重开一局？当前进度会丢失')) return;
+  newGame({ mode: S.mode, level: S.level, myColor: S.myColor });
+});
+el('btnResign').addEventListener('click', resign);
+el('btnMenu').addEventListener('click', () => {
+  el('modalSetup').classList.add('show');
+  syncSetupUI();
+});
+el('btnFlip').addEventListener('click', () => { S.flip = !S.flip; render(); });
+
+el('btnSound').addEventListener('click', () => {
+  const on = Sound.toggle();
+  el('btnSound').textContent = on ? '🔊' : '🔇';
+  el('btnSound').classList.toggle('off', !on);
+  if (on) Sound.unlock();
+});
+
+// 设置面板
+const setup = { mode: 'ai', level: 2, color: 'r' };
+
+function syncSetupUI() {
+  document.querySelectorAll('#optMode .opt').forEach((b) => b.classList.toggle('on', b.dataset.mode === setup.mode));
+  document.querySelectorAll('#optLevel .opt').forEach((b) => b.classList.toggle('on', Number(b.dataset.level) === setup.level));
+  document.querySelectorAll('#optColor .opt').forEach((b) => b.classList.toggle('on', b.dataset.color === setup.color));
+  const aiOn = setup.mode === 'ai';
+  el('fieldLevel').style.display = aiOn ? '' : 'none';
+  el('fieldColor').style.display = aiOn ? '' : 'none';
+}
+
+el('optMode').addEventListener('click', (e) => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  setup.mode = b.dataset.mode; syncSetupUI();
+});
+el('optLevel').addEventListener('click', (e) => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  setup.level = Number(b.dataset.level); syncSetupUI();
+});
+el('optColor').addEventListener('click', (e) => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  setup.color = b.dataset.color; syncSetupUI();
+});
+
+el('btnStart').addEventListener('click', () => {
+  Sound.unlock();
+  newGame({ mode: setup.mode, level: setup.level, myColor: setup.color });
+});
+
+el('btnAgain').addEventListener('click', () => {
+  newGame({ mode: S.mode, level: S.level, myColor: S.myColor });
+});
+el('btnBackMenu').addEventListener('click', () => {
+  el('modalResult').classList.remove('show');
+  setup.mode = S.mode; setup.level = S.level; setup.color = S.myColor;
+  syncSetupUI();
+  el('modalSetup').classList.add('show');
+});
+
+/* ---------- 初始化 ---------- */
+(function init() {
+  buildGrid();
+  S.board = X.createBoard();
+  el('btnSound').textContent = Sound.isOn() ? '🔊' : '🔇';
+  el('btnSound').classList.toggle('off', !Sound.isOn());
+  syncSetupUI();
+  render();
+})();
+</script>
+</body>
+</html>
