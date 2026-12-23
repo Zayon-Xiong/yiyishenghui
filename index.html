@@ -28,36 +28,56 @@ body::before{
   background-size:26px 26px;
 }
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
-.app{position:relative;z-index:1;min-height:100%;display:flex;flex-direction:column;padding:14px 14px 20px;max-width:1180px;margin:0 auto}
+.app{position:relative;z-index:1;min-height:100%;display:flex;flex-direction:column;padding:18px 22px 24px;max-width:1280px;margin:0 auto;gap:0}
 
 /* ============ 顶栏 ============ */
-.topbar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.brand{display:flex;align-items:baseline;gap:10px;min-width:0}
-.brand h1{
-  margin:0;font-size:22px;letter-spacing:.22em;font-weight:600;
-  font-family:"Songti SC","STSong","SimSun",serif;
-  background:linear-gradient(180deg,#f6e7c8,#d7b072);
-  -webkit-background-clip:text;background-clip:text;color:transparent;
+.topbar{display:flex;align-items:center;gap:14px;padding:2px 2px 15px;margin:0 auto 18px;position:relative;width:100%;max-width:944px}
+.topbar::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
+  background:linear-gradient(90deg,rgba(226,178,86,.6),rgba(226,178,86,.14) 45%,rgba(226,178,86,.02) 78%,rgba(226,178,86,.22));
 }
-.brand span{font-size:12px;color:#7f8b99;letter-spacing:.16em}
+.brand{display:flex;align-items:center;gap:14px;min-width:0;flex-wrap:nowrap}
+.brand .seal{
+  width:46px;height:46px;flex:none;border-radius:13px;display:grid;place-items:center;
+  font-family:"KaiTi","STKaiti","Songti SC","SimSun",serif;font-size:28px;font-weight:700;line-height:1;
+  color:#221605;
+  background:linear-gradient(160deg,#fbe8bd 0%,#e7c079 52%,#c99341 100%);
+  box-shadow:0 8px 20px -8px rgba(226,178,86,.75), inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1px rgba(120,80,30,.35);
+}
+.brand .titles{min-width:0;display:flex;flex-direction:column;gap:5px}
+.brand h1{
+  margin:0;font-size:clamp(26px,3.2vw,42px);line-height:1.05;font-weight:700;
+  letter-spacing:.1em;padding-right:.1em;white-space:nowrap;
+  font-family:"Songti SC","STSong","Source Han Serif SC","SimSun",serif;
+  background:linear-gradient(178deg,#fffaea 0%,#f4dca6 40%,#dab069 76%,#b9832f 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 4px 14px rgba(226,178,86,.30));
+}
+.brand .sub{
+  display:flex;align-items:center;gap:8px;font-size:11.5px;color:#8e9aa8;
+  letter-spacing:.2em;white-space:nowrap;
+}
+.brand .sub::before{content:"";width:24px;height:1px;flex:none;background:linear-gradient(90deg,rgba(226,178,86,.85),rgba(226,178,86,0))}
 .topbar .spacer{flex:1}
 .icon-btn{
-  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:17px;
-  background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);
-  transition:.18s;backdrop-filter:blur(8px);
+  width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:18px;
+  background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1);
+  transition:.18s;backdrop-filter:blur(8px);flex:none;
 }
 .icon-btn:hover{background:rgba(255,255,255,.11);transform:translateY(-1px)}
 .icon-btn.off{opacity:.45}
 
 /* ============ 主布局 ============ */
-.main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:18px;align-items:start}
+.main{flex:1;display:grid;grid-template-columns:minmax(0,620px) 300px;gap:24px;align-items:start;justify-content:center}
 @media (max-width:880px){ .main{grid-template-columns:minmax(0,1fr)} }
 
 /* ============ 棋盘区 ============ */
-.stage{display:flex;flex-direction:column;gap:10px;min-width:0}
+.stage{display:flex;flex-direction:column;gap:10px;min-width:0;width:100%;max-width:600px;margin:0 auto;
+  --bw:min(560px, calc(100vh - 320px));}
 
 .seat{
   display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;
+  width:100%;max-width:var(--bw);margin:0 auto;
   background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);
   transition:.25s;
 }
@@ -85,13 +105,14 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 
 /* 棋盘容器 */
 .board-wrap{
-  position:relative;width:100%;max-width:min(560px, calc(100vh - 300px));margin:0 auto;
-  aspect-ratio:800/888;border-radius:16px;overflow:hidden;
+  position:relative;width:100%;max-width:var(--bw);margin:0 auto;
+  aspect-ratio:800/888;border-radius:18px;overflow:hidden;
   background:
     linear-gradient(180deg,#efd8ae,#e4c391 55%,#d8b077);
   box-shadow:
-    0 26px 50px -26px rgba(0,0,0,.85),
+    0 34px 60px -30px rgba(0,0,0,.9),
     0 0 0 1px rgba(120,82,40,.55),
+    0 0 0 7px rgba(226,178,86,.05),
     inset 0 0 60px rgba(150,100,50,.18);
   touch-action:manipulation;
   container-type:inline-size;
@@ -157,15 +178,19 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 }
 
 /* ============ 侧栏 ============ */
-.panel{display:flex;flex-direction:column;gap:12px}
+.panel{display:flex;flex-direction:column;gap:14px}
 .card{
-  border-radius:16px;padding:14px;background:rgba(255,255,255,.045);
-  border:1px solid rgba(255,255,255,.085);backdrop-filter:blur(10px);
+  border-radius:18px;padding:16px;background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.03));
+  border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 18px 40px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+  backdrop-filter:blur(10px);
 }
 .card h3{
-  margin:0 0 10px;font-size:12px;letter-spacing:.18em;color:#8b96a4;font-weight:600;
+  margin:0 0 12px;font-size:11.5px;letter-spacing:.22em;color:#9aa5b3;font-weight:600;
+  display:flex;align-items:center;gap:8px;
 }
-.status-line{font-size:15px;font-weight:600;letter-spacing:.04em;line-height:1.5}
+.card h3::before{content:"";width:12px;height:2px;border-radius:2px;background:linear-gradient(90deg,#e8c07a,rgba(232,192,122,.15))}
+.status-line{font-size:16px;font-weight:600;letter-spacing:.05em;line-height:1.5}
 .status-line .muted{color:#8b96a4;font-weight:400;font-size:12px}
 .hint{font-size:12px;color:#8b96a4;margin-top:6px;line-height:1.6}
 .clock{display:flex;gap:14px;margin-top:10px;font-variant-numeric:tabular-nums;font-size:12px;color:#9aa5b3}
@@ -241,11 +266,26 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .result-big.draw{color:#b8c4d2}
 
 /* 底部提示 */
-.foot{text-align:center;font-size:11px;color:#5d6773;letter-spacing:.1em;margin-top:14px}
+.foot{text-align:center;font-size:11px;color:#5d6773;letter-spacing:.12em;margin:18px auto 0;max-width:944px}
+@media (max-width:1180px){
+  .stage{--bw:min(560px, calc(100vh - 310px))}
+}
 @media (max-width:880px){
-  .brand h1{font-size:19px}
-  .board-wrap{max-width:min(560px, calc(100vh - 330px))}
+  .app{padding:14px 14px 20px}
+  .brand .seal{width:40px;height:40px;border-radius:11px;font-size:24px}
+  .brand h1{font-size:clamp(24px,6.9vw,32px)}
+  .stage{--bw:min(560px, calc(100vh - 300px))}
   .moves{max-height:150px}
+}
+@media (max-width:430px){
+  .topbar{gap:10px}
+  .brand{gap:10px}
+  .brand .sub{font-size:10px;letter-spacing:.12em;gap:6px}
+  .brand .sub::before{width:14px}
+  .icon-btn{width:36px;height:36px;border-radius:11px;font-size:16px}
+}
+@media (max-width:372px){
+  .brand .sub{display:none}
 }
 </style>
 </head>
@@ -254,8 +294,11 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   <!-- ===== 顶栏 ===== -->
   <div class="topbar">
     <div class="brand">
-      <h1>弈熠生辉</h1>
-      <span>中国象棋 · 单机版</span>
+      <div class="seal">弈</div>
+      <div class="titles">
+        <h1>弈熠生辉</h1>
+        <div class="sub">中国象棋 · 单机版</div>
+      </div>
     </div>
     <div class="spacer"></div>
     <button class="icon-btn" id="btnSound" title="音效开关">🔊</button>
