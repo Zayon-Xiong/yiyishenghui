@@ -103,19 +103,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .seat .tag.think{background:rgba(120,180,255,.14);color:#9cc6ff;border-color:rgba(120,180,255,.3)}
 .seat .tag.think::after{content:"…"}
 
-/* 棋盘下方图例 */
-.board-note{
-  display:flex;justify-content:center;align-items:center;gap:18px;flex-wrap:wrap;
-  width:100%;max-width:var(--bw);margin:2px auto 0;
-  font-size:11px;color:#7c8796;letter-spacing:.06em;
-}
-.board-note span{display:inline-flex;align-items:center;gap:6px}
-.board-note i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
-.board-note i.n-threat{border:2px solid rgba(228,88,72,.9);box-shadow:0 0 6px rgba(228,88,72,.4)}
-.board-note i.n-last{border:2px solid rgba(232,192,122,.95)}
-.board-note i.n-dot{background:rgba(60,140,95,.85)}
-.board-note i.n-cap{border:2px dashed rgba(226,72,58,.95)}
-
 /* 复盘控制条 */
 .replaybar{
   display:none;align-items:center;gap:10px;width:100%;max-width:var(--bw);margin:0 auto;
@@ -310,8 +297,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .result-big.lose{color:#8fa3b8}
 .result-big.draw{color:#b8c4d2}
 
-/* 底部提示 */
-.foot{text-align:center;font-size:11px;color:#5d6773;letter-spacing:.12em;margin:18px auto 0;max-width:944px}
+/* 响应式 */
 @media (max-width:1180px){
   .stage{--bw:min(560px, calc(100vh - 310px))}
 }
@@ -378,13 +364,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
         <div class="tag" id="tagBottom" style="display:none"></div>
       </div>
 
-      <div class="board-note" id="boardNote">
-        <span><i class="n-threat"></i>红圈：此子正被对方瞄准（谨慎）</span>
-        <span><i class="n-cap"></i>红虚线圈：选中的子可以吃它</span>
-        <span><i class="n-last"></i>金圈：刚刚走动的棋子</span>
-        <span><i class="n-dot"></i>绿点：可走位置</span>
-      </div>
-
       <div class="replaybar" id="replayBar">
         <button class="rb-btn" id="rbFirst" title="回到开局">⏮</button>
         <button class="rb-btn" id="rbPrev" title="上一步">◀</button>
@@ -425,8 +404,6 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
       </div>
     </aside>
   </div>
-
-  <div class="foot">弈熠生辉 · 中国象棋　|　纯前端离线运行　·　无需注册登录　·　棋谱只留在你的浏览器里</div>
 </div>
 
 <!-- ===== 开局设置 ===== -->
