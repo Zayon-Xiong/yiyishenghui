@@ -1985,6 +1985,8 @@ el('btnBackMenu').addEventListener('click', () => {
 
   const paintPts = (c, pts) => {
     for (const q of pts) {
+      // 底边的投影会糊住面板下半部分的文字，只给顶边和侧边加投影
+      if (q.horiz && q.inward < 0) continue;
       if (q.horiz) blobOn(c, q.mx, q.my + q.inward * 3, q.r * 1.14, 0.19, '102,152,192');
       else blobOn(c, q.mx + q.inward * 3, q.my, q.r * 1.14, 0.19, '102,152,192');
     }
