@@ -103,6 +103,38 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .seat .tag.think{background:rgba(120,180,255,.14);color:#9cc6ff;border-color:rgba(120,180,255,.3)}
 .seat .tag.think::after{content:"…"}
 
+/* 棋盘下方图例 */
+.board-note{
+  display:flex;justify-content:center;align-items:center;gap:18px;flex-wrap:wrap;
+  width:100%;max-width:var(--bw);margin:2px auto 0;
+  font-size:11px;color:#7c8796;letter-spacing:.06em;
+}
+.board-note span{display:inline-flex;align-items:center;gap:6px}
+.board-note i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.board-note i.n-threat{border:2px solid rgba(228,88,72,.9);box-shadow:0 0 6px rgba(228,88,72,.4)}
+.board-note i.n-last{border:2px solid rgba(232,192,122,.95)}
+.board-note i.n-dot{background:rgba(60,140,95,.85)}
+
+/* 复盘控制条 */
+.replaybar{
+  display:none;align-items:center;gap:10px;width:100%;max-width:var(--bw);margin:0 auto;
+  padding:10px 12px;border-radius:14px;
+  background:linear-gradient(180deg,rgba(226,178,86,.16),rgba(226,178,86,.05));
+  border:1px solid rgba(226,178,86,.34);
+  box-shadow:0 14px 30px -24px rgba(226,178,86,.8);
+}
+.replaybar.show{display:flex}
+.rb-btn{
+  width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;font-size:12px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);transition:.15s;
+}
+.rb-btn:hover{background:rgba(255,255,255,.15)}
+.rb-btn:disabled{opacity:.3;cursor:default}
+.rb-info{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:12.5px;color:#d9cbb0}
+.rb-info b{color:#f2dca8;font-variant-numeric:tabular-nums}
+.rb-info em{font-style:normal;color:#8b96a4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-exit{padding:9px 11px;border-radius:10px;font-size:12px;white-space:nowrap;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15)}
+
 /* 棋盘容器 */
 .board-wrap{
   position:relative;width:100%;max-width:var(--bw);margin:0 auto;
@@ -153,6 +185,14 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   box-shadow:0 0 0 3px rgba(226,178,86,.95), 0 8px 16px rgba(60,35,10,.5), inset 0 0 0 2px rgba(255,255,255,.6);
 }
 .piece.last{box-shadow:0 0 0 2.5px rgba(226,178,86,.85), 0 0 16px rgba(226,178,86,.45), inset 0 0 0 2px rgba(255,255,255,.6)}
+/* 受威胁：正被对方棋子瞄准，可能被吃 */
+.piece.threat::after{
+  content:"";position:absolute;inset:-8%;border-radius:50%;pointer-events:none;
+  border:2.5px solid rgba(228,88,72,.9);
+  box-shadow:0 0 12px rgba(228,88,72,.38), inset 0 0 10px rgba(228,88,72,.22);
+  animation:threatPulse 1.9s ease-in-out infinite;
+}
+@keyframes threatPulse{0%,100%{opacity:.95;transform:scale(1)}50%{opacity:.45;transform:scale(.985)}}
 .piece.check{animation:checkPulse 1.05s infinite}
 .piece.pop{animation:pop .26s ease-out}
 @keyframes pop{0%{transform:translate(-50%,-50%) scale(.86)}70%{transform:translate(-50%,-50%) scale(1.09)}100%{transform:translate(-50%,-50%) scale(1)}}
@@ -332,6 +372,24 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
         </div>
         <div class="tag" id="tagBottom" style="display:none"></div>
       </div>
+
+      <div class="board-note" id="boardNote">
+        <span><i class="n-threat"></i>红圈：此子正被对方瞄准（谨慎）</span>
+        <span><i class="n-last"></i>金圈：刚刚走动的棋子</span>
+        <span><i class="n-dot"></i>绿点：可走位置</span>
+      </div>
+
+      <div class="replaybar" id="replayBar">
+        <button class="rb-btn" id="rbFirst" title="回到开局">⏮</button>
+        <button class="rb-btn" id="rbPrev" title="上一步">◀</button>
+        <div class="rb-info">
+          <span>第 <b id="rbIdx">0</b> / <span id="rbTotal">0</span> 步</span>
+          <em id="rbText">开局局面</em>
+        </div>
+        <button class="rb-btn" id="rbNext" title="下一步">▶</button>
+        <button class="rb-btn" id="rbLast" title="跳到终局">⏭</button>
+        <button class="rb-exit" id="rbExit">退出复盘</button>
+      </div>
     </section>
 
     <!-- ===== 侧栏 ===== -->
@@ -409,6 +467,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
     <div class="result-sub" id="resultSub"></div>
     <div class="actions">
       <button class="btn" id="btnBackMenu">换模式</button>
+      <button class="btn" id="btnReplay">复盘</button>
       <button class="btn primary" id="btnAgain">再来一局</button>
     </div>
   </div>
@@ -884,6 +943,9 @@ const S = {
   started: false,
   startedAt: 0,
   quietPlies: 0,   // 连续无吃子步数，超过 120 判和
+  checkRun: { r: 0, b: 0 },   // 各方连续将军次数（长将判负）
+  sigCount: {},              // 局面签名 → 出现次数（三次重复判和）
+  replay: null,              // 复盘状态 {i, frames}
   token: 0,        // 用于作废过期的 AI 定时器
   soundOn: true,
 };
@@ -955,12 +1017,53 @@ function posStyle(y, x) {
 }
 
 /* ---------- 渲染 ---------- */
+/** 当前走子方哪些棋子正被对方瞄准（可能被吃） */
+function threatenedSet(board, side) {
+  const set = new Set();
+  if (!side) return set;
+  const minAttacker = new Map();   // "y,x" → 最小攻击子价值
+  for (const m of X.legalMoves(board, X.opposite(side))) {
+    const t = board[m.ty][m.tx];
+    if (!t || t[0] !== side) continue;
+    const key = m.ty + ',' + m.tx;
+    const av = X.VALUE[board[m.fy][m.fx][1]];
+    const cur = minAttacker.get(key);
+    if (cur === undefined || av < cur) minAttacker.set(key, av);
+  }
+  // 提示条件：① 对方用小于等于本子价值的子来吃（不亏） ② 或者此子根本没被自己人保护
+  for (const [key, av] of minAttacker) {
+    const y = Number(key.split(',')[0]), x = Number(key.split(',')[1]);
+    const tv = X.VALUE[board[y][x][1]];
+    const defended = defendedBy(board, y, x, side);
+    if (av <= tv || !defended) set.add(key);
+  }
+  return set;
+}
+
+/** 该格上的棋子是否被同方其他子保护（临时移开该子看能否被走到） */
+function defendedBy(board, y, x, side) {
+  const piece = board[y][x];
+  if (!piece) return false;
+  board[y][x] = null;
+  let ok = false;
+  for (const m of X.genMoves(board, side)) {
+    if (m.ty === y && m.tx === x) { ok = true; break; }
+  }
+  board[y][x] = piece;
+  return ok;
+}
+
 function render() {
-  const b = S.board;
-  const checkSide = S.over ? null : S.turn;
+  const rp = S.replay;
+  const frame = rp ? rp.frames[rp.i] : null;
+  const b = rp ? frame.board : S.board;
+  const lastMove = rp ? frame.last : S.last;
+
+  const checkSide = (rp || S.over || !S.started) ? null : S.turn;
   const inCheckNow = checkSide ? X.inCheck(b, checkSide) : false;
   const kingPos = inCheckNow ? X.findKing(b, checkSide) : null;
-  const lastTo = S.last ? `${S.last.m.ty},${S.last.m.tx}` : '';
+  const lastTo = lastMove ? `${lastMove.m.ty},${lastMove.m.tx}` : '';
+  const threats = (rp || S.over || !S.started || S.thinking) ? null : threatenedSet(b, S.turn);
 
   let pieces = '';
   for (let y = 0; y < 10; y++) {
@@ -969,9 +1072,10 @@ function render() {
       if (!p) continue;
       const side = p[0];
       const cls = ['piece', side === 'b' ? 'b' : ''];
-      if (S.sel && S.sel.y === y && S.sel.x === x) cls.push('sel');
+      if (!rp && S.sel && S.sel.y === y && S.sel.x === x) cls.push('sel');
       if (lastTo === `${y},${x}`) cls.push('last');
       if (kingPos && kingPos.y === y && kingPos.x === x) cls.push('check');
+      if (threats && threats.has(y + ',' + x)) cls.push('threat');
       pieces += `<div class="${cls.join(' ')}" style="${posStyle(y, x)}" data-y="${y}" data-x="${x}">${X.pieceName(p)}</div>`;
     }
   }
@@ -979,24 +1083,36 @@ function render() {
 
   let marks = '';
   // 上一步起点
-  if (S.last) {
-    marks += `<div class="from-mark" style="${posStyle(S.last.m.fy, S.last.m.fx)}"></div>`;
+  if (lastMove) {
+    marks += `<div class="from-mark" style="${posStyle(lastMove.m.fy, lastMove.m.fx)}"></div>`;
   }
-  // 可走点
-  for (const m of S.legal) {
-    const isCap = !!b[m.ty][m.tx];
-    marks += `<div class="dot${isCap ? ' cap' : ''}" style="${posStyle(m.ty, m.tx)}"></div>`;
+  // 可走点（复盘时不显示）
+  if (!rp) {
+    for (const m of S.legal) {
+      const isCap = !!b[m.ty][m.tx];
+      marks += `<div class="dot${isCap ? ' cap' : ''}" style="${posStyle(m.ty, m.tx)}"></div>`;
+    }
   }
   layerMarks.innerHTML = marks;
 
   renderStatus();
   renderMoves();
   renderSeats();
+  renderReplayBar();
 }
 
 function renderStatus() {
   const st = el('statusText');
   const hint = el('statusHint');
+
+  if (S.replay) {
+    const rp = S.replay, f = rp.frames[rp.i];
+    el('plyCount').textContent = rp.i;
+    st.innerHTML = '复盘 · 第 ' + rp.i + ' / ' + (rp.frames.length - 1) + ' 步';
+    hint.textContent = rp.i === 0 ? '开局局面，点 ▶ 或按 → 逐步回放' : '本步：' + (f.text || '');
+    return;
+  }
+
   el('plyCount').textContent = S.moves.length;
 
   if (!S.started) {
@@ -1041,11 +1157,14 @@ function renderMoves() {
     box.innerHTML = '<div class="empty">尚未落子</div>';
     return;
   }
+  const active = S.replay ? S.replay.i - 1 : S.moves.length - 1;
   box.innerHTML = S.moves.map((mv, i) => {
-    const last = i === S.moves.length - 1 ? ' latest' : '';
-    return `<div class="mv${last}"><span class="n">${i + 1}</span><span>${mv.text}</span></div>`;
+    const cls = i === active ? ' latest' : '';
+    return `<div class="mv${cls}" data-idx="${i + 1}"><span class="n">${i + 1}</span><span>${mv.text}</span></div>`;
   }).join('');
-  box.scrollTop = box.scrollHeight;
+  const cur = box.querySelector('.mv.latest');
+  if (cur && !S.replay) box.scrollTop = box.scrollHeight;
+  else if (cur) cur.scrollIntoView({ block: 'nearest' });
 }
 
 function renderSeats() {
@@ -1076,6 +1195,13 @@ function renderSeats() {
 
   // 思考标签
   const tagTop = el('tagTop'), tagBottom = el('tagBottom');
+  if (S.replay) {
+    el('seatTop').classList.remove('active');
+    el('seatBottom').classList.remove('active');
+    tagTop.style.display = 'none';
+    tagBottom.style.display = 'none';
+    return;
+  }
   const thinkingSide = S.thinking ? S.turn : null;
   const setTag = (node, side) => {
     if (S.over) { node.style.display = 'none'; return; }
@@ -1085,6 +1211,64 @@ function renderSeats() {
   };
   setTag(tagTop, topSide);
   setTag(tagBottom, bottomSide);
+}
+
+/* ---------- 复盘 ---------- */
+/** 由完整历史（S.stack）重放到每一步，生成逐帧局面 */
+function buildFrames() {
+  const board = X.createBoard();
+  const frames = [{ board: X.cloneBoard(board), last: null, text: '开局局面' }];
+  for (let i = 0; i < S.stack.length; i++) {
+    const rec = S.stack[i];
+    X.applyMove(board, rec.m);
+    frames.push({
+      board: X.cloneBoard(board),
+      last: { m: rec.m, side: rec.turn },
+      text: (S.moves[i] && S.moves[i].text) || '',
+    });
+  }
+  return frames;
+}
+
+function startReplay() {
+  if (!S.stack.length) return;
+  S.replay = { i: 0, frames: buildFrames() };
+  S.token++;                 // 作废任何待执行的 AI 定时器
+  S.thinking = false;
+  S.sel = null; S.legal = [];
+  el('modalResult').classList.remove('show');
+  el('replayBar').classList.add('show');
+  render();
+}
+
+function replayGo(i) {
+  if (!S.replay) return;
+  const max = S.replay.frames.length - 1;
+  S.replay.i = Math.max(0, Math.min(max, i));
+  render();
+}
+
+function exitReplay() {
+  if (!S.replay) return;
+  S.replay = null;
+  el('replayBar').classList.remove('show');
+  render();
+  if (S.over) el('modalResult').classList.add('show');
+}
+
+function renderReplayBar() {
+  const bar = el('replayBar');
+  if (!S.replay) { bar.classList.remove('show'); return; }
+  bar.classList.add('show');
+  const max = S.replay.frames.length - 1;
+  const i = S.replay.i;
+  el('rbIdx').textContent = i;
+  el('rbTotal').textContent = max;
+  el('rbText').textContent = S.replay.frames[i].text || '';
+  el('rbFirst').disabled = i <= 0;
+  el('rbPrev').disabled = i <= 0;
+  el('rbNext').disabled = i >= max;
+  el('rbLast').disabled = i >= max;
 }
 
 /* ---------- 走子 ---------- */
@@ -1104,6 +1288,13 @@ function doMove(m) {
   S.quietPlies = captured ? 0 : S.quietPlies + 1;
   S.turn = X.opposite(S.turn);
 
+  // 记录：本次是否将军（连续将军计数）、局面是否重复
+  const gaveCheck = X.inCheck(S.board, S.turn);
+  S.checkRun[side] = gaveCheck ? (S.checkRun[side] || 0) + 1 : 0;
+  S.checkRun[X.opposite(side)] = 0;   // 对手的连续长将被打断
+  const posKey = X.boardKey(S.board, S.turn);
+  S.sigCount[posKey] = (S.sigCount[posKey] || 0) + 1;
+
   if (captured) Sound.capture(); else Sound.move();
 
   render();
@@ -1115,10 +1306,54 @@ function doMove(m) {
   const status = X.gameStatus(S.board, S.turn);
   if (status === 'checkmate') return finishByMate('将死');
   if (status === 'stalemate') return finishByMate('困毙');
-  if (X.inCheck(S.board, S.turn)) Sound.check();
+  if (gaveCheck) Sound.check();
   if (S.quietPlies >= 120) return finish('draw', '长时间无吃子，判和');
+  // 长将不变，判长将方负（AI 侧已在选步时主动避开）
+  if (S.checkRun[side] >= 6) {
+    return finish(X.opposite(side), (side === 'r' ? '红方' : '黑方') + '长将不变，判负');
+  }
+  // 同一局面（含走子方）出现三次，判和
+  if (S.sigCount[posKey] >= 3) return finish('draw', '同一局面重复三次，判和');
 
   scheduleAI();
+}
+
+/**
+ * AI 选步：在引擎给出的最佳着法上再做两道"防死循环"过滤
+ * 1) 自己已经连续将军 ≥2 次 → 换着，不继续长将
+ * 2) 该着法会走到已经出现过两次的局面 → 换着，避免被判和
+ */
+function pickAIMove() {
+  const side = S.turn;
+  const legal = X.legalMoves(S.board, side);
+  if (!legal.length) return null;
+
+  const probe = (m) => {
+    const cap = X.applyMove(S.board, m);
+    const opp = X.opposite(side);
+    const check = X.inCheck(S.board, opp);
+    const key = X.boardKey(S.board, opp);
+    const score = X.evaluate(S.board, side);
+    X.undoMove(S.board, m, cap);
+    return { check, key, score };
+  };
+  const banned = (info) => (info.check && (S.checkRun[side] || 0) >= 2) || (S.sigCount[info.key] || 0) >= 2;
+
+  let best = X.think(S.board, side, S.level);
+  if (!best) return null;
+  if (!banned(probe(best))) return best;
+
+  // 找替代：优先避开"长将"，其次避开"重复局面"，同分时取评估高者
+  const pool = legal
+    .map((m) => ({ m, info: probe(m) }))
+    .filter((x) => !banned(x.info));
+  if (pool.length) {
+    pool.sort((a, b) => b.info.score - a.info.score);
+    return pool[0].m;
+  }
+  // 全被禁（极端局面）：至少避免第三次重复
+  const nonRepeat = legal.find((m) => (S.sigCount[probe(m).key] || 0) < 2);
+  return nonRepeat || best;
 }
 
 function scheduleAI() {
@@ -1138,7 +1373,7 @@ function scheduleAI() {
     requestAnimationFrame(() => {
       setTimeout(() => {
         if (token !== S.token || S.over) return;
-        const move = X.think(S.board, S.turn, S.level);
+        const move = pickAIMove();
         S.thinking = false;
         if (!move) {
           finishByMate('无子可动');
@@ -1155,6 +1390,8 @@ function finish(kind, reason) {
   S.over = true;
   S.thinking = false;
   S.token++;               // 作废未执行完的 AI 定时器
+  S.replay = null;
+  el('replayBar').classList.remove('show');
   let title = '', sub = '';
 
   if (kind === 'draw') {
@@ -1191,6 +1428,7 @@ function finishByMate(reason) {
 
 /* ---------- 点击交互 ---------- */
 function onBoardClick(ev) {
+  if (S.replay) return;
   if (!S.started || S.over || S.thinking) return;
   if (S.mode === 'ai' && S.turn !== S.myColor) return;
 
@@ -1254,6 +1492,10 @@ function undo() {
 
   S.last = S.stack.length ? { m: S.stack[S.stack.length - 1].m, side: S.stack[S.stack.length - 1].turn } : null;
   S.lastText = S.moves.length ? S.moves[S.moves.length - 1].text : '';
+  // 撤销后重算重复局面与长将计数，避免误判
+  S.sigCount = {};
+  S.checkRun = { r: 0, b: 0 };
+  S.sigCount[X.boardKey(S.board, S.turn)] = 1;
   S.sel = null; S.legal = []; S.token++; S.thinking = false;
   render();
   scheduleAI();
@@ -1291,10 +1533,15 @@ function newGame(opts) {
     overText: '',
     overHint: '',
     quietPlies: 0,
+    checkRun: { r: 0, b: 0 },
+    sigCount: {},
+    replay: null,
     token: S.token + 1,
     startedAt: Date.now(),
   });
   S.flip = (S.mode === 'ai') ? (S.myColor === 'b') : false;
+  S.sigCount[X.boardKey(S.board, 'r')] = 1;   // 开局局面记一次
+  el('replayBar').classList.remove('show');
   el('modalSetup').classList.remove('show');
   el('modalResult').classList.remove('show');
   render();
@@ -1364,6 +1611,31 @@ el('btnStart').addEventListener('click', () => {
 
 el('btnAgain').addEventListener('click', () => {
   newGame({ mode: S.mode, level: S.level, myColor: S.myColor });
+});
+
+/* ---------- 复盘交互 ---------- */
+el('btnReplay').addEventListener('click', startReplay);
+el('rbFirst').addEventListener('click', () => replayGo(0));
+el('rbPrev').addEventListener('click', () => replayGo(S.replay ? S.replay.i - 1 : 0));
+el('rbNext').addEventListener('click', () => replayGo(S.replay ? S.replay.i + 1 : 0));
+el('rbLast').addEventListener('click', () => replayGo(S.replay ? S.replay.frames.length - 1 : 0));
+el('rbExit').addEventListener('click', exitReplay);
+
+// 点记谱直接跳到该步（复盘时）
+el('moves').addEventListener('click', (e) => {
+  if (!S.replay) return;
+  const row = e.target.closest('.mv');
+  if (!row) return;
+  replayGo(Number(row.dataset.idx));
+});
+
+window.addEventListener('keydown', (e) => {
+  if (!S.replay) return;
+  if (e.key === 'ArrowLeft') { replayGo(S.replay.i - 1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { replayGo(S.replay.i + 1); e.preventDefault(); }
+  else if (e.key === 'Home') { replayGo(0); e.preventDefault(); }
+  else if (e.key === 'End') { replayGo(S.replay.frames.length - 1); e.preventDefault(); }
+  else if (e.key === 'Escape') { exitReplay(); }
 });
 el('btnBackMenu').addEventListener('click', () => {
   el('modalResult').classList.remove('show');
