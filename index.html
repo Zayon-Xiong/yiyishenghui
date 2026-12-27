@@ -2016,7 +2016,9 @@ el('btnBackMenu').addEventListener('click', () => {
     for (const q of pts) blob(q.mx, q.my, q.r, q.a);
 
     // ④ 冰晶霜花：页边留白处的六角雪花 + 棋盘四角的冰雕簇，不压棋盘正文
-    const br = boardRect || (document.getElementById('board') || { getBoundingClientRect: () => null }).getBoundingClientRect();
+    const bEl = document.getElementById('board');
+    if (bEl) { boardRect = bEl.getBoundingClientRect(); rectAt = performance.now(); }
+    const br = boardRect;
     const outside = (x, y, pad) => !br || x < br.left - pad || x > br.right + pad || y < br.top - pad || y > br.bottom + pad;
 
     /** 六角雪花：主枝 + 两对小枝，带淡蓝描边，像结在玻璃上的霜 */
@@ -2142,6 +2144,7 @@ el('btnBackMenu').addEventListener('click', () => {
     }
     fx.setTransform(dpr, 0, 0, dpr, 0, 0);
     resetFlakes();
+    boardRect = null; rectAt = 0;
     buildSnow();
     fadeStart = 0;
   }
