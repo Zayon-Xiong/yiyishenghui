@@ -506,7 +506,8 @@ body::before{
 
 /* 雪层画布 */
 .snow-fall{position:fixed;inset:0;width:100%;height:100%;z-index:40;pointer-events:none}
-.snow-edge{position:fixed;inset:0;width:100%;height:100%;z-index:41;pointer-events:none}
+.snow-rim{position:fixed;inset:0;width:100%;height:100%;z-index:41;pointer-events:none}
+.snow-edge{position:absolute;left:0;top:0;z-index:41;pointer-events:none}
 </style>
 </head>
 <body>
@@ -1831,24 +1832,28 @@ el('btnBackMenu').addEventListener('click', () => {
 
 /* ---------- 冬雪：飘雪 + 边缘积雪 ---------- */
 (function winter() {
-  const fall = document.createElement('canvas');
-  fall.className = 'snow-fall';
-  const edge = document.createElement('canvas');
-  edge.className = 'snow-edge';
-  document.body.appendChild(fall);
-  document.body.appendChild(edge);
-  const fx = fall.getContext('2d');
-  const ex = edge.getContext('2d');
-  const buf = document.createElement('canvas');          // 完整积雪图，便于淡入重铺
-  const bx = buf.getContext('2d');
+  /** 三层画布：飘雪（固定视口）、屏幕四边积雪（固定视口）、面板边框积雪（随页面滚动） */
+  const mkLayer = (cls) => {
+    const cv = document.createElement('canvas');
+    cv.className = cls;
+    document.body.appendChild(cv);
+    const buf = document.createElement('canvas');
+    return { cv, ctx: cv.getContext('2d'), buf, bx: buf.getContext('2d'), w: 0, h: 0 };
+  };
+  const fallL = mkLayer('snow-fall');
+  const rimL = mkLayer('snow-rim');
+  const edgeL = mkLayer('snow-edge');
+  const fallC = fallL.cv, fx = fallL.ctx;
 
-  let W = 0, H = 0, dpr = 1;
+  let W = 0, H = 0, dpr = 1, docW = 0, docH = 0;
   let flakes = [];
-  let boardRect = null, rectAt = 0;
-  let idleFrom = 0, fadeStart = 0, lastT = 0;
-  let layoutSig = '';
+  let boardDoc = null, rectAt = 0;
+  let idleFrom = 0, fadeStart = 0, lastT = 0, layoutSig = '';
   const REGROW_DELAY = 12000;   // 停止滑动 12 秒后重新积雪
   const FADE_MS = 2600;
+
+  const sx = () => window.pageXOffset || document.documentElement.scrollLeft || 0;
+  const sy = () => window.pageYOffset || document.documentElement.scrollTop || 0;
 
   /** 雪花贴图（白心 + 极淡蓝边），比每帧建渐变省得多 */
   const sprite = (() => {
@@ -1887,74 +1892,149 @@ el('btnBackMenu').addEventListener('click', () => {
     }
   }
 
-  /** 沿视口四边和各面板边框堆雪，画进离屏缓冲 */
-  function buildSnow() {
-    buf.width = Math.round(W * dpr);
-    buf.height = Math.round(H * dpr);
-    bx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    bx.clearRect(0, 0, W, H);
+  function sizeLayer(L, w, h) {
+    L.w = w; L.h = h;
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    L.cv.width = pw; L.cv.height = ph;
+    L.cv.style.width = w + 'px';
+    L.cv.style.height = h + 'px';
+    L.buf.width = pw; L.buf.height = ph;
+  }
 
-    const blob = (x, y, r, a, rgb) => {
-      const c = rgb || '255,255,255';
-      const g = bx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, `rgba(${c},${a})`);
-      g.addColorStop(0.55, `rgba(${c},${a * 0.98})`);
-      g.addColorStop(0.8, `rgba(${c},${a * 0.55})`);
-      g.addColorStop(1, `rgba(${c},0)`);
-      bx.fillStyle = g;
-      bx.beginPath();
-      bx.arc(x, y, r, 0, Math.PI * 2);
-      bx.fill();
+  function measureDoc() {
+    const de = document.documentElement, bd = document.body;
+    docW = Math.max(W, de.scrollWidth, bd.scrollWidth);
+    docH = Math.max(H, de.scrollHeight, bd.scrollHeight);
+  }
+
+  /** 棋盘矩形（文档坐标），霜花和飘雪都要避开 */
+  function refreshBoardRect() {
+    const b = document.getElementById('board');
+    if (!b) { boardDoc = null; rectAt = performance.now(); return; }
+    const r = b.getBoundingClientRect();
+    boardDoc = {
+      left: r.left + sx(), top: r.top + sy(),
+      right: r.right + sx(), bottom: r.bottom + sy(),
     };
+    rectAt = performance.now();
+  }
 
-    const pts = [];
-    /** 沿一条边堆雪：horiz=横边，from/len=起点与长度，fixed=边的坐标，out=朝外方向，thick=雪层厚度 */
-    const band = (horiz, from, len, fixed, out, thick, seed, bias) => {
-      const step = thick > 16 ? 5 : 7;
-      const b = bias === undefined ? 0.78 : bias;
-      for (let p = 0; p < len; p += step) {
-        const s = p + seed;
-        const jitter = Math.sin(s * 0.019) * thick * 0.22 + Math.sin(s * 0.0068 + 1.7) * thick * 0.3;
-        const r = thick * (0.42 + Math.random() * 0.34) + Math.max(0, jitter);
-        const a = 0.78 + Math.random() * 0.22;
-        const off = out * (r * b + Math.random() * 2);
-        pts.push({
-          horiz,
-          mx: horiz ? from + p + (Math.random() - 0.5) * 4 : fixed + off,
-          my: horiz ? fixed + off : from + p + (Math.random() - 0.5) * 4,
-          r, a, inward: -out,
-        });
+  const blobOn = (c, x, y, r, a, rgb) => {
+    const col = rgb || '255,255,255';
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${col},${a})`);
+    g.addColorStop(0.55, `rgba(${col},${a * 0.98})`);
+    g.addColorStop(0.8, `rgba(${col},${a * 0.55})`);
+    g.addColorStop(1, `rgba(${col},0)`);
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  };
+
+  /** 六角霜花：主枝 + 两对小枝，带淡蓝描边 */
+  const flakeOn = (c, x, y, rr, a, rot) => {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.lineCap = 'round';
+    c.shadowColor = 'rgba(150,205,238,.9)';
+    c.shadowBlur = 6;
+    for (let pass = 0; pass < 2; pass++) {
+      c.strokeStyle = pass ? `rgba(255,255,255,${a})` : `rgba(160,208,238,${a * 0.75})`;
+      c.lineWidth = pass ? 1.5 : 2.6;
+      for (let k = 0; k < 6; k++) {
+        const th = (k * Math.PI) / 3;
+        const dx = Math.cos(th), dy = Math.sin(th);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.lineTo(dx * rr, dy * rr);
+        c.stroke();
+        for (const f of [0.45, 0.74]) {
+          const px = dx * rr * f, py = dy * rr * f;
+          c.beginPath();
+          c.moveTo(px, py);
+          c.lineTo(px + Math.cos(th + 1.05) * rr * 0.3, py + Math.sin(th + 1.05) * rr * 0.3);
+          c.moveTo(px, py);
+          c.lineTo(px + Math.cos(th - 1.05) * rr * 0.3, py + Math.sin(th - 1.05) * rr * 0.3);
+          c.stroke();
+        }
       }
-    };
+    }
+    c.restore();
+  };
 
-    // ① 视口四边（最厚）
-    bx.fillStyle = 'rgba(255,255,255,.95)';
-    bx.fillRect(0, 0, W, 6);
-    bx.fillRect(0, H - 6, W, 6);
-    bx.fillRect(0, 0, 5, H);
-    bx.fillRect(W - 5, 0, 5, H);
-    band(true, 0, W, 2, -1, 30, 0, 0.12);
-    band(true, 0, W, H - 2, 1, 34, 120, 0.12);
-    band(false, 0, H, 2, -1, 22, 260, 0.12);
-    band(false, 0, H, W - 2, 1, 22, 400, 0.12);
+  /** 生成一条边的雪点（只算坐标，稍后统一加投影和雪团） */
+  const bandPts = (pts, horiz, from, len, fixed, out, thick, seed, bias) => {
+    const step = thick > 16 ? 5 : 7;
+    const b = bias === undefined ? 0.78 : bias;
+    for (let p = 0; p < len; p += step) {
+      const s = p + seed;
+      const jitter = Math.sin(s * 0.019) * thick * 0.22 + Math.sin(s * 0.0068 + 1.7) * thick * 0.3;
+      const r = thick * (0.42 + Math.random() * 0.34) + Math.max(0, jitter);
+      const a = 0.78 + Math.random() * 0.22;
+      const off = out * (r * b + Math.random() * 2);
+      pts.push({
+        horiz,
+        mx: horiz ? from + p + (Math.random() - 0.5) * 4 : fixed + off,
+        my: horiz ? fixed + off : from + p + (Math.random() - 0.5) * 4,
+        r, a, inward: -out,
+      });
+    }
+  };
 
-    // ② 各面板的边框：顶部最厚，左右与底部薄薄一层
+  const paintPts = (c, pts) => {
+    for (const q of pts) {
+      if (q.horiz) blobOn(c, q.mx, q.my + q.inward * 3, q.r * 1.14, 0.19, '102,152,192');
+      else blobOn(c, q.mx + q.inward * 3, q.my, q.r * 1.14, 0.19, '102,152,192');
+    }
+    for (const q of pts) blobOn(c, q.mx, q.my, q.r, q.a);
+  };
+
+  /** 重铺全部积雪：面板雪画在随页面滚动的层上，屏幕四边画在固定层上 */
+  function buildSnow() {
+    measureDoc();
+    const ex = edgeL.bx;
+    if (edgeL.w !== docW || edgeL.h !== docH) sizeLayer(edgeL, docW, docH);
+    ex.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ex.clearRect(0, 0, docW, docH);
+
+    const rx = rimL.bx;
+    rx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rx.clearRect(0, 0, W, H);
+
+    refreshBoardRect();
+    const sx0 = sx(), sy0 = sy();
+
+    // ① 屏幕四边（最厚）
+    const rimPts = [];
+    rx.fillStyle = 'rgba(255,255,255,.95)';
+    rx.fillRect(0, 0, W, 6);
+    rx.fillRect(0, H - 6, W, 6);
+    rx.fillRect(0, 0, 5, H);
+    rx.fillRect(W - 5, 0, 5, H);
+    bandPts(rimPts, true, 0, W, 2, -1, 30, 0, 0.12);
+    bandPts(rimPts, true, 0, W, H - 2, 1, 34, 120, 0.12);
+    bandPts(rimPts, false, 0, H, 2, -1, 22, 260, 0.12);
+    bandPts(rimPts, false, 0, H, W - 2, 1, 22, 400, 0.12);
+    paintPts(rx, rimPts);
+
+    // ② 各面板的边框（文档坐标，跟着页面一起滚）
     const panels = document.querySelectorAll('.topbar, .board-wrap, .seat, .card, .replaybar.show');
-    const panelRects = [];
+    const rects = [];
     for (const elm of panels) {
       const r = elm.getBoundingClientRect();
-      if (r.width < 40 || r.height < 20 || r.bottom < -40 || r.top > H + 40) continue;
-      const left = Math.max(0, r.left), right = Math.min(W, r.right);
-      const top = Math.max(0, r.top), bottom = Math.min(H, r.bottom);
+      if (r.width < 40 || r.height < 20) continue;
+      const left = r.left + sx0, right = r.right + sx0;
+      const top = r.top + sy0, bottom = r.bottom + sy0;
       const wide = right - left, high = bottom - top;
       if (wide < 44 || high < 18) continue;
-      panelRects.push({ left, right, top, bottom, wide, high, isBoard: elm.classList.contains('board-wrap') });
+      rects.push({ left, right, top, bottom, wide, high, isBoard: elm.classList.contains('board-wrap') });
     }
 
-    // 上/下方空余高度：雪层最多铺到相邻面板为止，避免压住别人家的文字
     const gapAbove = (p) => {
       let g = p.top;
-      for (const q of panelRects) {
+      for (const q of rects) {
         if (q === p || q.bottom > p.top + 1) continue;
         if (q.right <= p.left + 10 || q.left >= p.right - 10) continue;
         g = Math.min(g, p.top - q.bottom);
@@ -1962,8 +2042,8 @@ el('btnBackMenu').addEventListener('click', () => {
       return g;
     };
     const gapBelow = (p) => {
-      let g = H - p.bottom;
-      for (const q of panelRects) {
+      let g = docH - p.bottom;
+      for (const q of rects) {
         if (q === p || q.top < p.bottom - 1) continue;
         if (q.right <= p.left + 10 || q.left >= p.right - 10) continue;
         g = Math.min(g, q.top - p.bottom);
@@ -1971,22 +2051,23 @@ el('btnBackMenu').addEventListener('click', () => {
       return g;
     };
 
-    for (const p of panelRects) {
+    const pts = [];
+    for (const p of rects) {
       const { left, right, top, bottom, wide, high } = p;
 
       const topThick = Math.max(6, Math.min(24, wide * 0.035 + 7, gapAbove(p) * 0.85));
-      bx.fillStyle = 'rgba(255,255,255,.97)';
-      bx.fillRect(left + 12, top, Math.max(0, wide - 24), Math.min(6, topThick * 0.3));
-      band(true, left + 10, wide - 20, top, -1, topThick, left);
+      ex.fillStyle = 'rgba(255,255,255,.97)';
+      ex.fillRect(left + 12, top, Math.max(0, wide - 24), Math.min(6, topThick * 0.3));
+      bandPts(pts, true, left + 10, wide - 20, top, -1, topThick, left);
 
       const sideThick = Math.min(11, Math.max(6, high * 0.04 + 4));
-      band(false, top, high, left, -1, sideThick, top);
-      band(false, top, high, right, 1, sideThick, top + 90);
+      bandPts(pts, false, top, high, left, -1, sideThick, top);
+      bandPts(pts, false, top, high, right, 1, sideThick, top + 90);
 
       const botThick = Math.max(6, Math.min(15, wide * 0.025 + 6, gapBelow(p) * 0.85));
-      bx.fillStyle = 'rgba(255,255,255,.85)';
-      bx.fillRect(left + 14, bottom - 3, Math.max(0, wide - 28), 3);
-      band(true, left + 12, wide - 24, bottom, 1, botThick, left + 300);
+      ex.fillStyle = 'rgba(255,255,255,.85)';
+      ex.fillRect(left + 14, bottom - 3, Math.max(0, wide - 28), 3);
+      bandPts(pts, true, left + 12, wide - 24, bottom, 1, botThick, left + 300);
 
       // ③ 冰凌：从顶边垂下（长度不超过上方空余）
       const n = Math.max(2, Math.round(wide / 96));
@@ -1995,74 +2076,34 @@ el('btnBackMenu').addEventListener('click', () => {
         const ix = left + 20 + Math.random() * Math.max(10, wide - 40);
         const len = maxLen * (0.45 + Math.random() * 0.55);
         const wdt = 2 + Math.random() * 2.8;
-        const g = bx.createLinearGradient(0, top, 0, top + len);
+        const g = ex.createLinearGradient(0, top, 0, top + len);
         g.addColorStop(0, 'rgba(255,255,255,.98)');
         g.addColorStop(0.5, 'rgba(230,246,255,.9)');
         g.addColorStop(1, 'rgba(196,228,248,.14)');
-        bx.fillStyle = g;
-        bx.beginPath();
-        bx.moveTo(ix - wdt, top + 1);
-        bx.quadraticCurveTo(ix - wdt * 0.42, top + len * 0.66, ix, top + len);
-        bx.quadraticCurveTo(ix + wdt * 0.42, top + len * 0.66, ix + wdt, top + 1);
-        bx.closePath();
-        bx.fill();
+        ex.fillStyle = g;
+        ex.beginPath();
+        ex.moveTo(ix - wdt, top + 1);
+        ex.quadraticCurveTo(ix - wdt * 0.42, top + len * 0.66, ix, top + len);
+        ex.quadraticCurveTo(ix + wdt * 0.42, top + len * 0.66, ix + wdt, top + 1);
+        ex.closePath();
+        ex.fill();
       }
     }
+    paintPts(ex, pts);
 
-    for (const q of pts) {
-      if (q.horiz) blob(q.mx, q.my + q.inward * 3, q.r * 1.14, 0.19, '102,152,192');
-      else blob(q.mx + q.inward * 3, q.my, q.r * 1.14, 0.19, '102,152,192');
-    }
-    for (const q of pts) blob(q.mx, q.my, q.r, q.a);
-
-    // ④ 冰晶霜花：页边留白处的六角雪花 + 棋盘四角的冰雕簇，不压棋盘正文
-    const bEl = document.getElementById('board');
-    if (bEl) { boardRect = bEl.getBoundingClientRect(); rectAt = performance.now(); }
-    const br = boardRect;
+    // ④ 冰晶霜花 + 棋盘四角冰雕簇（文档坐标，不压棋盘）
+    const br = boardDoc;
     const outside = (x, y, pad) => !br || x < br.left - pad || x > br.right + pad || y < br.top - pad || y > br.bottom + pad;
 
-    /** 六角雪花：主枝 + 两对小枝，带淡蓝描边，像结在玻璃上的霜 */
-    const flake = (x, y, rr, a, rot) => {
-      bx.save();
-      bx.translate(x, y);
-      bx.rotate(rot);
-      bx.lineCap = 'round';
-      bx.shadowColor = 'rgba(150,205,238,.9)';
-      bx.shadowBlur = 6;
-      for (let pass = 0; pass < 2; pass++) {
-        bx.strokeStyle = pass ? `rgba(255,255,255,${a})` : `rgba(160,208,238,${a * 0.75})`;
-        bx.lineWidth = pass ? 1.5 : 2.6;
-        for (let k = 0; k < 6; k++) {
-          const th = (k * Math.PI) / 3;
-          const dx = Math.cos(th), dy = Math.sin(th);
-          bx.beginPath();
-          bx.moveTo(0, 0);
-          bx.lineTo(dx * rr, dy * rr);
-          bx.stroke();
-          for (const f of [0.45, 0.74]) {
-            const px = dx * rr * f, py = dy * rr * f;
-            bx.beginPath();
-            bx.moveTo(px, py);
-            bx.lineTo(px + Math.cos(th + 1.05) * rr * 0.3, py + Math.sin(th + 1.05) * rr * 0.3);
-            bx.moveTo(px, py);
-            bx.lineTo(px + Math.cos(th - 1.05) * rr * 0.3, py + Math.sin(th - 1.05) * rr * 0.3);
-            bx.stroke();
-          }
-        }
-      }
-      bx.restore();
-    };
-
-    for (let i = 0; i < 90; i++) {
-      const x = Math.random() * W, y = Math.random() * H;
+    for (let i = 0; i < 110; i++) {
+      const x = Math.random() * docW, y = Math.random() * docH;
       const rr = 10 + Math.random() * 14;
       if (!outside(x, y, rr + 10)) continue;
-      if (panelRects.some((p) => x > p.left - 8 && x < p.right + 8 && y > p.top - 8 && y < p.bottom + 8)) continue;
-      flake(x, y, rr, 0.44 + Math.random() * 0.28, Math.random() * Math.PI);
+      if (rects.some((p) => x > p.left - 8 && x < p.right + 8 && y > p.top - 8 && y < p.bottom + 8)) continue;
+      flakeOn(ex, x, y, rr, 0.44 + Math.random() * 0.28, Math.random() * Math.PI);
     }
-    // 贴着各面板边框结的霜花，让冰框更明显（小一点，尽量落在框外）
-    for (const p of panelRects) {
-      if (p.isBoard) continue;   // 棋盘框上的霜花只在框外，别压到棋子区
+    for (const p of rects) {
+      if (p.isBoard) continue;
       const n = Math.max(2, Math.round((p.wide + p.high) / 220));
       for (let i = 0; i < n; i++) {
         const rr = 8 + Math.random() * 9;
@@ -2076,10 +2117,9 @@ el('btnBackMenu').addEventListener('click', () => {
           x = right ? p.right + 2 + Math.random() * 5 : p.left - 2 - Math.random() * 5;
           y = p.top + 14 + Math.random() * Math.max(10, p.high - 28);
         }
-        flake(x, y, rr, 0.55 + Math.random() * 0.28, Math.random() * Math.PI);
+        flakeOn(ex, x, y, rr, 0.55 + Math.random() * 0.28, Math.random() * Math.PI);
       }
     }
-    // 棋盘四角外侧的冰雕簇（贴着棋盘边、朝外散开的冰棱）
     if (br) {
       const corners = [
         [br.left - 6, br.top - 6, Math.PI * 0.75],
@@ -2088,40 +2128,39 @@ el('btnBackMenu').addEventListener('click', () => {
         [br.right + 6, br.bottom + 6, -Math.PI * 0.25],
       ];
       for (const [cx, cy, ang] of corners) {
-        bx.save();
-        bx.translate(cx, cy);
-        bx.rotate(ang);
+        ex.save();
+        ex.translate(cx, cy);
+        ex.rotate(ang);
         for (let i = 0; i < 7; i++) {
           const len = 10 + Math.random() * 16;
           const th = -0.85 + (i / 6) * 1.7;
-          const g = bx.createLinearGradient(0, 0, Math.cos(th) * len, Math.sin(th) * len);
+          const g = ex.createLinearGradient(0, 0, Math.cos(th) * len, Math.sin(th) * len);
           g.addColorStop(0, 'rgba(255,255,255,.95)');
           g.addColorStop(0.7, 'rgba(226,245,255,.7)');
           g.addColorStop(1, 'rgba(178,220,242,.05)');
-          bx.fillStyle = g;
-          bx.beginPath();
-          bx.moveTo(0, -2.2);
-          bx.lineTo(Math.cos(th) * len, Math.sin(th) * len);
-          bx.lineTo(0, 2.2);
-          bx.closePath();
-          bx.fill();
+          ex.fillStyle = g;
+          ex.beginPath();
+          ex.moveTo(0, -2.2);
+          ex.lineTo(Math.cos(th) * len, Math.sin(th) * len);
+          ex.lineTo(0, 2.2);
+          ex.closePath();
+          ex.fill();
         }
-        bx.restore();
-        flake(cx, cy, 13, 0.5, ang);
+        ex.restore();
+        flakeOn(ex, cx, cy, 13, 0.5, ang);
       }
     }
 
-    // 兜底：棋盘区域一律不残留任何霜花（用实时矩形再擦一遍）
+    // 兜底：棋盘区域一律不残留任何霜花
     const bNow = document.getElementById('board');
     if (bNow) {
       const r2 = bNow.getBoundingClientRect();
       if (r2.width > 10 && r2.height > 10) {
-        bx.save();
-        bx.globalCompositeOperation = 'destination-out';
-        bx.fillStyle = '#000';
-        bx.fillRect(r2.left - 1, r2.top - 1, r2.width + 2, r2.height + 2);
-        bx.restore();
-        boardRect = r2; rectAt = performance.now();
+        ex.save();
+        ex.globalCompositeOperation = 'destination-out';
+        ex.fillStyle = '#000';
+        ex.fillRect(r2.left + sx0 - 1, r2.top + sy0 - 1, r2.width + 2, r2.height + 2);
+        ex.restore();
       }
     }
 
@@ -2129,36 +2168,41 @@ el('btnBackMenu').addEventListener('click', () => {
     layoutSig = layoutSignature();
   }
 
-  /** 面板布局指纹：布局一变（开局、换模式、窗口改变）就重铺积雪，避免雪压在文字上 */
+  /** 面板布局指纹（文档坐标，滚动时不变，不会因为滚动反复重铺） */
   function layoutSignature() {
-    let s = '';
+    const ox = sx(), oy = sy();
+    let s = docW + 'x' + docH + '|';
     for (const el of document.querySelectorAll('.topbar, .board-wrap, .seat, .card')) {
       const r = el.getBoundingClientRect();
-      s += `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)};`;
+      s += `${Math.round(r.left + ox)},${Math.round(r.top + oy)},${Math.round(r.width)},${Math.round(r.height)};`;
     }
     return s;
   }
 
-  /** 把缓冲图以 alpha 合成到可见层 */
-  function composite(alpha) {    ex.setTransform(1, 0, 0, 1, 0, 0);
-    ex.clearRect(0, 0, edge.width, edge.height);
-    if (alpha <= 0) return;
-    ex.globalAlpha = alpha;
-    ex.drawImage(buf, 0, 0);
-    ex.globalAlpha = 1;
+  /** 把两层缓冲图以 alpha 合成到可见层 */
+  function composite(alpha) {
+    for (const L of [rimL, edgeL]) {
+      const c = L.ctx;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, L.cv.width, L.cv.height);
+      if (alpha <= 0) continue;
+      c.globalAlpha = alpha;
+      c.drawImage(L.buf, 0, 0);
+      c.globalAlpha = 1;
+    }
   }
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth;
     H = window.innerHeight;
-    for (const c of [fall, edge]) {
-      c.width = Math.round(W * dpr);
-      c.height = Math.round(H * dpr);
-    }
+    fallC.width = Math.round(W * dpr);
+    fallC.height = Math.round(H * dpr);
     fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sizeLayer(rimL, W, H);
+    measureDoc();
+    sizeLayer(edgeL, docW, docH);
     resetFlakes();
-    boardRect = null; rectAt = 0;
     buildSnow();
     fadeStart = 0;
   }
@@ -2169,39 +2213,43 @@ el('btnBackMenu').addEventListener('click', () => {
     lastT = t;
     fx.clearRect(0, 0, W, H);
     const now = performance.now();
-    if (!boardRect || now - rectAt > 500) {
-      const b = document.getElementById('board');
-      boardRect = b ? b.getBoundingClientRect() : null;
-      rectAt = now;
-    }
+    if (!boardDoc || now - rectAt > 500) refreshBoardRect();
+    const ox = sx(), oy = sy();
+    const br = boardDoc
+      ? { left: boardDoc.left - ox, right: boardDoc.right - ox, top: boardDoc.top - oy, bottom: boardDoc.bottom - oy }
+      : null;
     const pad = 2;
     for (const f of flakes) {
       f.y += f.vy * dt;
       if (f.y - 12 > H) { f.y = -12; f.x = Math.random() * W; }
       const x = f.x + Math.sin(t * 0.001 * f.w * 2 + f.ph) * f.amp;
-      if (boardRect &&
-          x > boardRect.left - pad && x < boardRect.right + pad &&
-          f.y > boardRect.top - pad && f.y < boardRect.bottom + pad) continue;
+      if (br && x > br.left - pad && x < br.right + pad && f.y > br.top - pad && f.y < br.bottom + pad) continue;
       fx.globalAlpha = f.a;
       fx.drawImage(sprite, x - f.r * 1.6, f.y - f.r * 1.6, f.r * 3.2, f.r * 3.2);
     }
     fx.globalAlpha = 1;
   }
 
-  // 滑动擦雪
-  function eraseAt(x, y) {
-    ex.save();
-    ex.globalCompositeOperation = 'destination-out';
+  /** 擦雪：固定层用视口坐标，滚动层换算成文档坐标 */
+  function eraseLayer(L, x, y) {
+    const c = L.ctx;
+    c.save();
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.globalCompositeOperation = 'destination-out';
     const r = 52;
-    const g = ex.createRadialGradient(x, y, 0, x, y, r);
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, 'rgba(0,0,0,1)');
     g.addColorStop(0.6, 'rgba(0,0,0,.9)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
-    ex.fillStyle = g;
-    ex.beginPath();
-    ex.arc(x, y, r, 0, Math.PI * 2);
-    ex.fill();
-    ex.restore();
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+  function eraseAt(cx, cy) {
+    eraseLayer(rimL, cx, cy);
+    eraseLayer(edgeL, cx + sx(), cy + sy());
   }
 
   let down = false;
@@ -2219,17 +2267,6 @@ el('btnBackMenu').addEventListener('click', () => {
   window.addEventListener('pointercancel', onUp, { passive: true });
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', resize);
-  // 页面滚动后面板会移位，等滚完再重铺一次面板积雪（刚擦过雪时不抢着补）
-  let scrollT = 0;
-  window.addEventListener('scroll', () => {
-    rectAt = 0;
-    clearTimeout(scrollT);
-    scrollT = setTimeout(() => {
-      if (down || idleFrom || fadeStart) return;
-      boardRect = null; rectAt = 0;
-      buildSnow();
-    }, 240);
-  }, { passive: true });
 
   function loop(t) {
     drawFlakes(t);
@@ -2247,13 +2284,13 @@ el('btnBackMenu').addEventListener('click', () => {
   resize();
   requestAnimationFrame(loop);
 
-  // 布局变化（开局/换模式/文字换行）后重铺，保证雪贴在边框上而不是压住内容
+  // 布局或页面高度变化（开局、换模式、记谱变长）后重铺，积雪始终贴着边框
   setInterval(() => {
     if (down || idleFrom || fadeStart) return;
-    if (layoutSignature() !== layoutSig) {
-      boardRect = null; rectAt = 0;
-      buildSnow();
-    }
+    const w0 = docW, h0 = docH;
+    measureDoc();
+    const grew = w0 !== docW || h0 !== docH;
+    if (grew || layoutSignature() !== layoutSig) buildSnow();
   }, 900);
 })();
 
