@@ -2066,10 +2066,11 @@ el('btnBackMenu').addEventListener('click', () => {
       bandPts(pts, false, top, high, left, -1, sideThick, top);
       bandPts(pts, false, top, high, right, 1, sideThick, top + 90);
 
-      const botThick = Math.max(6, Math.min(15, wide * 0.025 + 6, gapBelow(p) * 0.85));
+      const botThick = Math.max(5, Math.min(high < 72 ? 9 : 15, wide * 0.025 + 6, gapBelow(p) * 0.85));
       ex.fillStyle = 'rgba(255,255,255,.85)';
       ex.fillRect(left + 14, bottom - 3, Math.max(0, wide - 28), 3);
-      bandPts(pts, true, left + 12, wide - 24, bottom, 1, botThick, left + 300);
+      // 矮卡片（座位条）底边压得更靠外，免得雪挨着底下一行小字
+      bandPts(pts, true, left + 12, wide - 24, bottom, 1, botThick, left + 300, high < 72 ? 0.98 : 0.78);
 
       // ③ 冰凌：从顶边垂下（长度不超过上方空余）
       const n = Math.max(2, Math.round(wide / 96));
